@@ -10,9 +10,35 @@ namespace SimpleERP.Data
     {
         private readonly IHttpContextAccessor _httpContextAccessor;
 
+        // Never persist credentials/secrets into audit rows, even for demo accounts.
+        private static readonly HashSet<string> SensitiveProperties = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "PasswordHash",
+            "SecurityStamp",
+            "ConcurrencyStamp"
+        };
+
         public AuditSaveChangesInterceptor(IHttpContextAccessor httpContextAccessor)
         {
             _httpContextAccessor = httpContextAccessor;
+        }
+
+        private static bool IsSensitiveProperty(string propertyName)
+            => SensitiveProperties.Contains(propertyName);
+
+        private static Dictionary<string, object?> FilterValues(PropertyValues values)
+        {
+            var filtered = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var property in values.Properties)
+            {
+                if (IsSensitiveProperty(property.Name))
+                    continue;
+
+                filtered[property.Name] = values[property];
+            }
+
+            return filtered;
         }
 
         private int? GetCurrentUserId()
@@ -34,16 +60,16 @@ namespace SimpleERP.Data
 
             if (entry.State == EntityState.Added)
             {
-                newValues = entry.CurrentValues.ToObject();
+                newValues = FilterValues(entry.CurrentValues);
             }
             else if (entry.State == EntityState.Deleted)
             {
-                oldValues = entry.OriginalValues.ToObject();
+                oldValues = FilterValues(entry.OriginalValues);
             }
             else if (entry.State == EntityState.Modified)
             {
-                oldValues = entry.OriginalValues.ToObject();
-                newValues = entry.CurrentValues.ToObject();
+                oldValues = FilterValues(entry.OriginalValues);
+                newValues = FilterValues(entry.CurrentValues);
             }
 
             var changes = JsonSerializer.Serialize(new { Old = oldValues, New = newValues }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });

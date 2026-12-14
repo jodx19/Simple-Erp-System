@@ -31,6 +31,7 @@ namespace SimpleERP.Controllers
         }
 
         [HttpPost]
+        [ProducesResponseType(typeof(Customer), StatusCodes.Status201Created)]
         public async Task<ActionResult<Customer>> CreateCustomer(Customer customer)
         {
             _context.Customers.Add(customer);

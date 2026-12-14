@@ -1,4 +1,4 @@
-import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
@@ -8,18 +8,17 @@ export const deactivationInterceptor: HttpInterceptorFn = (req, next) => {
   const router = inject(Router);
   const authService = inject(AuthService);
 
+  // A failed login/register call must not tear down an existing session.
+  const isAuthRequest = req.url.toLowerCase().includes('/api/auth/');
+
   return next(req).pipe(
     catchError((error: HttpErrorResponse) => {
-      // Check for 403 Forbidden or specific business logic errors related to deactivation
-      if (error.status === 403) {
-        // Option 1: Logout and redirect
+      // Logout only when authentication itself is invalid/expired.
+      // 403 means "authenticated but not allowed" — keep the session and let
+      // the error interceptor show an access-denied message.
+      if (error.status === 401 && !isAuthRequest) {
         authService.logout();
-        router.navigate(['/account-disabled']);
-      }
-      
-      // Also handle potential 401 if token is invalidated due to deactivation
-      if (error.status === 401 && !req.url.includes('login')) {
-         // Logic to check if user became inactive could go here
+        router.navigate(['/login']);
       }
 
       return throwError(() => error);

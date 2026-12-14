@@ -18,8 +18,8 @@ export class ProductService {
     return this.api.productsPOST(product);
   }
 
-  updateProduct(id: number, product: any): Observable<void> {
-    return this.api.productsPUT(id, product as ProductCreateDto);
+  updateProduct(id: number, product: ProductCreateDto): Observable<void> {
+    return this.api.productsPUT(id, product);
   }
 
   deleteProduct(id: number): Observable<void> {
@@ -27,28 +27,31 @@ export class ProductService {
   }
 
   toggleStatus(product: Product): Observable<void> {
-    const update: any = {
+    return this.api.productsPUT(product.id!, this.toUpdatePayload(product, !product.isActive));
+  }
+
+  archiveProduct(id: number, currentProduct: Product): Observable<void> {
+    return this.api.productsPUT(id, this.toUpdatePayload(currentProduct, false));
+  }
+
+  /**
+   * The PUT endpoint replaces the stored record, so every field the form does not
+   * expose must be sent back unchanged. RowVersion makes the update concurrency-safe.
+   */
+  private toUpdatePayload(product: Product, isActive: boolean): ProductCreateDto {
+    return {
       name: product.name,
+      sku: product.sku,
+      barcode: product.barcode,
+      description: product.description,
       price: product.price,
       stockQuantity: product.stockQuantity,
       lowStockThreshold: product.lowStockThreshold,
       categoryId: product.categoryId,
-      isActive: !product.isActive,
-      rowVersion: product.rowVersion // Concurrency guard
+      supplierId: product.supplierId,
+      imageUrl: product.imageUrl,
+      isActive,
+      rowVersion: product.rowVersion,
     };
-    return this.api.productsPUT(product.id!, update as ProductCreateDto);
-  }
-
-  archiveProduct(id: number, currentProduct: Product): Observable<void> {
-    const update: any = {
-      name: currentProduct.name,
-      price: currentProduct.price,
-      stockQuantity: currentProduct.stockQuantity,
-      lowStockThreshold: currentProduct.lowStockThreshold,
-      categoryId: currentProduct.categoryId,
-      isActive: false,
-      rowVersion: currentProduct.rowVersion
-    };
-    return this.api.productsPUT(id, update as ProductCreateDto);
   }
 }

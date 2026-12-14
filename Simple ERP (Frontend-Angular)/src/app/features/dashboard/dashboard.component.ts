@@ -12,8 +12,9 @@ import { ChartConfiguration } from 'chart.js';
 import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { ChangeDetectionStrategy } from '@angular/core';
-import { ErpApiClient, Order, DashboardStatsDto, Product, SalesReportDto } from '../../core/api/erp.api';
+import { ErpApiClient, Order, DashboardStatsDto, Product } from '../../core/api/erp.api';
 import { ProductService } from '../../core/services/product.service';
+import { AuthService } from '../../core/services/auth.service';
 
 @Component({
   selector: 'app-dashboard',
@@ -37,6 +38,12 @@ export class DashboardComponent implements OnInit {
   private api = inject(ErpApiClient);
   private cdr = inject(ChangeDetectorRef);
   private productService = inject(ProductService);
+  private auth = inject(AuthService);
+
+  // Orders listing and sales reporting are Admin/Manager-only on the API.
+  get canViewOrders(): boolean {
+    return this.auth.isInRole(['Admin', 'Manager']);
+  }
 
   isLoading = true;
   hasError = false;
@@ -102,13 +109,18 @@ export class DashboardComponent implements OnInit {
     this.isLoading = true;
     this.hasError = false;
 
+    // Only request the orders feed when the role is allowed to read it; otherwise
+    // the request would 403 and surface an "access denied" notice on every load.
+    const orders$ = this.canViewOrders
+      ? this.api.ordersAll().pipe(catchError(() => of([] as Order[])))
+      : of([] as Order[]);
+
     forkJoin({
       stats: this.api.dashboard().pipe(catchError(() => of(null))),
-      orders: this.api.ordersAll().pipe(catchError(() => of([]))),
-      products: this.productService.getProducts().pipe(catchError(() => of([]))),
-      salesReport: this.api.sales({ from: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }).pipe(catchError(() => of([])))
+      orders: orders$,
+      products: this.productService.getProducts().pipe(catchError(() => of([] as Product[])))
     }).subscribe({
-      next: ({ stats, orders, products, salesReport }) => {
+      next: ({ stats, orders, products }) => {
         this.stats = stats;
 
         // Recent Orders

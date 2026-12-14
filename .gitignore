@@ -17,6 +17,13 @@ obj/
 .env.*
 src/environments/environment*.ts
 
+# Secrets and local deployment settings
+appsettings.Production.json
+*.publishSettings
+**/Properties/PublishProfiles/*.pubxml
+**/Properties/PublishProfiles/*.pubxml.user
+*.csproj.user
+
 # OS
 .DS_Store
 Thumbs.db

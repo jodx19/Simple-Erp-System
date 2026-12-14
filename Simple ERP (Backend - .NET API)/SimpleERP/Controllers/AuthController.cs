@@ -45,50 +45,68 @@ namespace SimpleERP.Controllers
                 UserName = request.Username,
                 Email = request.Email,
                 FullName = request.FullName ?? string.Empty,
-                EmailConfirmed = true
+                EmailConfirmed = true,
+                IsActive = true
             };
 
-            // All steps must be atomic: create user, assign role, log activity
-            using var tx = await _context.Database.BeginTransactionAsync();
-            try
+            var createResult = await _userManager.CreateAsync(user, request.Password);
+            if (!createResult.Succeeded)
             {
-                var createResult = await _userManager.CreateAsync(user, request.Password);
-                if (!createResult.Succeeded)
+                return BadRequest(new
                 {
-                    await tx.RollbackAsync();
-                    return BadRequest(new { message = "Registration failed", errors = createResult.Errors.Select(e => e.Description) });
-                }
-
-                // Always assign 'Employee' role for registrations initiated by clients
-                var defaultRole = "Employee";
-                if (!await _roleManager.RoleExistsAsync(defaultRole))
-                {
-                    await _roleManager.CreateAsync(new IdentityRole<int> { Name = defaultRole, NormalizedName = defaultRole.ToUpperInvariant() });
-                }
-
-                await _userManager.AddToRoleAsync(user, defaultRole);
-
-                // Log registration
-                _context.ActivityLogs.Add(new ActivityLog { Action = "User Registered", EntityName = "User", UserId = user.Id });
-                await _context.SaveChangesAsync();
-
-                await tx.CommitAsync();
-
-                var roles = await _userManager.GetRolesAsync(user);
-                return Ok(new UserResponseDto
-                {
-                    Id = user.Id,
-                    Username = user.UserName,
-                    Email = user.Email,
-                    Role = roles.FirstOrDefault() ?? "Employee",
-                    Token = CreateToken(user, roles)
+                    message = "Registration failed",
+                    errors = createResult.Errors.Select(e => e.Description)
                 });
             }
-            catch
+
+            var defaultRole = "Employee";
+            if (!await _roleManager.RoleExistsAsync(defaultRole))
             {
-                await tx.RollbackAsync();
-                throw;
+                var roleResult = await _roleManager.CreateAsync(new IdentityRole<int>
+                {
+                    Name = defaultRole,
+                    NormalizedName = defaultRole.ToUpperInvariant()
+                });
+
+                if (!roleResult.Succeeded)
+                {
+                    return StatusCode(500, new
+                    {
+                        message = "Failed to create default role",
+                        errors = roleResult.Errors.Select(e => e.Description)
+                    });
+                }
             }
+
+            var addToRoleResult = await _userManager.AddToRoleAsync(user, defaultRole);
+            if (!addToRoleResult.Succeeded)
+            {
+                return StatusCode(500, new
+                {
+                    message = "Failed to assign role",
+                    errors = addToRoleResult.Errors.Select(e => e.Description)
+                });
+            }
+
+            _context.ActivityLogs.Add(new ActivityLog
+            {
+                Action = "User Registered",
+                EntityName = "User",
+                UserId = user.Id
+            });
+
+            await _context.SaveChangesAsync();
+
+            var roles = await _userManager.GetRolesAsync(user);
+
+            return Ok(new UserResponseDto
+            {
+                Id = user.Id,
+                Username = user.UserName ?? string.Empty,
+                Email = user.Email ?? string.Empty,
+                Role = roles.FirstOrDefault() ?? "Employee",
+                Token = CreateToken(user, roles)
+            });
         }
 
         [HttpPost("login")]
@@ -144,7 +162,13 @@ namespace SimpleERP.Controllers
                 claims.Add(new Claim(ClaimTypes.Role, role));
             }
 
-            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration.GetSection("Jwt:Key").Value!));
+            var secret = _configuration["Jwt:Secret"] ?? _configuration["Jwt:Key"];
+            if (string.IsNullOrEmpty(secret))
+            {
+                throw new InvalidOperationException("JWT secret is not configured. Set Jwt:Secret or environment variable Jwt__Secret.");
+            }
+
+            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256Signature);
 
             var token = new JwtSecurityToken(

@@ -357,7 +357,9 @@ export class ErpApiClient implements IErpApiClient {
             (response as any).error instanceof Blob ? (response as any).error : undefined;
 
         let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
-        if (status === 200) {
+        // 201 Created is the backend's success response for POST (CreatedAtAction);
+        // NSwag only emitted a 200 branch here, which turned successful creates into errors.
+        if (status === 200 || status === 201) {
             return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
             let result200: any = null;
             result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as Customer;
@@ -670,7 +672,9 @@ export class ErpApiClient implements IErpApiClient {
             (response as any).error instanceof Blob ? (response as any).error : undefined;
 
         let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
-        if (status === 200) {
+        // 201 Created is the backend's success response for POST (CreatedAtAction);
+        // NSwag only emitted a 200 branch here, which turned successful creates into errors.
+        if (status === 200 || status === 201) {
             return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
             let result200: any = null;
             result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as Order;
@@ -928,7 +932,9 @@ export class ErpApiClient implements IErpApiClient {
             (response as any).error instanceof Blob ? (response as any).error : undefined;
 
         let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
-        if (status === 200) {
+        // 201 Created is the backend's success response for POST (CreatedAtAction);
+        // NSwag only emitted a 200 branch here, which turned successful creates into errors.
+        if (status === 200 || status === 201) {
             return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
             let result200: any = null;
             result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as Product;
@@ -1348,7 +1354,9 @@ export class ErpApiClient implements IErpApiClient {
             (response as any).error instanceof Blob ? (response as any).error : undefined;
 
         let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
-        if (status === 200) {
+        // 201 Created is the backend's success response for POST (CreatedAtAction);
+        // NSwag only emitted a 200 branch here, which turned successful creates into errors.
+        if (status === 200 || status === 201) {
             return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
             let result200: any = null;
             result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as Supplier;
@@ -1827,8 +1835,17 @@ export interface Product {
 
 export interface ProductCreateDto {
     name?: string | undefined;
+    sku?: string | undefined;
+    barcode?: string | undefined;
+    description?: string | undefined;
     price?: number;
     stockQuantity?: number;
+    lowStockThreshold?: number;
+    categoryId?: number;
+    supplierId?: number | undefined;
+    imageUrl?: string | undefined;
+    isActive?: boolean;
+    rowVersion?: string | undefined;
 }
 
 export interface RoleUpdateDto {

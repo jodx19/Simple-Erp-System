@@ -17,6 +17,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { SettingsService } from '../../core/services/settings.service';
 import { CompanySettings } from '../../core/api/erp.api';
 import { LoadingService } from '../../core/services/loading.service';
+import { AiChatWidgetComponent } from '../ai-chat-widget/ai-chat-widget.component';
 
 @Component({
   selector: 'app-main-layout',
@@ -42,6 +43,7 @@ import { LoadingService } from '../../core/services/loading.service';
     MatMenuItem,
     MatMenuTrigger,
     MatDivider,
+    AiChatWidgetComponent,
   ],
   templateUrl: './main-layout.component.html',
   styleUrl: './main-layout.component.scss',
@@ -101,7 +103,9 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       this.isHandset = v;
       this.cdr.detectChanges();
     });
-    if (this.isAdmin || this.isManager) {
+    // Settings (including the company name in the toolbar) are Admin-only on the API,
+    // so other roles must not request them on layout init (that produced a 403 on every login).
+    if (this.isAdmin) {
       this.settingsService.loadSettings().subscribe();
     }
   }

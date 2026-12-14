@@ -90,6 +90,7 @@
     </div>
   </section>
 
+  @if (canViewOrders) {
   <!-- Bottom Row: Full-width Table -->
   <section class="transactions-section">
     <div class="section-header">
@@ -141,5 +142,7 @@
       </table>
     </div>
   </section>
+  <!-- /transactions (Admin/Manager only) -->
+  }
   }
 </div>

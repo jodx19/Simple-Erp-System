@@ -69,17 +69,21 @@ export class ProductFormDialogComponent {
       return;
     }
     const raw = this.form.getRawValue();
-    const dto: any = {
-      name: raw.name,
+    // Every field is sent because the API replaces the record on update.
+    const dto: ProductCreateDto = {
+      name: raw.name.trim(),
+      sku: raw.sku?.trim() || undefined,
+      barcode: this.data?.barcode,
+      description: this.data?.description,
       price: raw.price,
       stockQuantity: raw.stockQuantity,
       lowStockThreshold: raw.lowStockThreshold,
-      supplierId: raw.supplierId,
+      categoryId: this.data?.categoryId ?? 0,
+      supplierId: raw.supplierId ?? undefined,
+      imageUrl: raw.imageUrl?.trim() || undefined,
       isActive: raw.isActive,
+      rowVersion: this.data?.rowVersion,
     };
-    if (this.data?.rowVersion) {
-      dto.rowVersion = this.data.rowVersion;
-    }
-    this.dialogRef.close(dto as ProductCreateDto);
+    this.dialogRef.close(dto);
   }
 }

@@ -17,65 +17,127 @@ namespace SimpleERP.Services
             _hubContext = hubContext;
         }
 
-        public async Task<Order> CreateOrderAsync(Order order, IEnumerable<OrderItem> items)
+        public async Task<Order> CreateOrderAsync(
+            Order order,
+            IEnumerable<OrderItem> items,
+            CancellationToken cancellationToken = default)
         {
-            using var tx = await _db.Database.BeginTransactionAsync();
-            try
+            var requestedItems = items?.ToList() ?? new List<OrderItem>();
+
+            if (requestedItems.Count == 0)
+                throw new InvalidOperationException("Order must contain at least one item.");
+
+            if (requestedItems.Any(i => i.Quantity <= 0))
+                throw new InvalidOperationException("Item quantities must be greater than zero.");
+
+            var duplicatedProductIds = requestedItems
+                .GroupBy(i => i.ProductId)
+                .Where(g => g.Count() > 1)
+                .Select(g => g.Key)
+                .ToList();
+
+            if (duplicatedProductIds.Count > 0)
+                throw new InvalidOperationException("The same product cannot appear more than once in an order.");
+
+            // The DbContext is configured with EnableRetryOnFailure(), and EF Core forbids
+            // user-initiated transactions unless they run inside the configured execution
+            // strategy. Wrapping the whole transaction keeps retries and rollbacks safe.
+            var strategy = _db.Database.CreateExecutionStrategy();
+
+            return await strategy.ExecuteAsync(async () =>
             {
-                // Ensure UnitPrice is snapshotted from product price and validate stock
-                var itemList = new List<OrderItem>();
-                decimal total = 0m;
-                foreach (var item in items)
+                // The delegate can run again if the strategy retries, so start from a clean
+                // tracker and recreate the order items instead of re-adding tracked entities.
+                _db.ChangeTracker.Clear();
+
+                await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+
+                try
                 {
-                    var product = await _db.Products.Where(p => p.Id == item.ProductId).SingleAsync();
+                    var productIds = requestedItems.Select(i => i.ProductId).ToList();
 
-                    if (product.StockQuantity < item.Quantity)
-                        throw new InvalidOperationException($"Insufficient stock for {product.Name}");
+                    // Batch load products (avoids the previous N+1 query per item).
+                    var products = await _db.Products
+                        .Where(p => productIds.Contains(p.Id))
+                        .ToDictionaryAsync(p => p.Id, cancellationToken);
 
-                    // snapshot price
-                    item.UnitPrice = product.Price;
-                    total += item.UnitPrice * item.Quantity;
+                    var orderItems = new List<OrderItem>(requestedItems.Count);
+                    decimal total = 0m;
 
-                    product.StockQuantity -= item.Quantity;
-                    itemList.Add(item);
-                }
-
-                order.TotalAmount = total;
-                order.Items = itemList;
-                _db.Orders.Add(order);
-                await _db.SaveChangesAsync(); // Save first to get the Order ID
-
-                // Now add stock adjustments with the real Order ID
-                foreach (var item in itemList)
-                {
-                    _db.StockAdjustments.Add(new StockAdjustment
+                    foreach (var requested in requestedItems)
                     {
-                        ProductId = item.ProductId,
-                        QuantityChanged = -item.Quantity,
-                        AdjustmentType = StockAdjustmentType.Sale,
-                        Reason = $"Order {order.Id}",
-                        UserId = order.UserId // Record who made the sale
-                    });
+                        if (!products.TryGetValue(requested.ProductId, out var product))
+                            throw new InvalidOperationException($"Product {requested.ProductId} was not found.");
+
+                        if (!product.IsActive)
+                            throw new InvalidOperationException($"Product '{product.Name}' is not available.");
+
+                        if (product.StockQuantity < requested.Quantity)
+                            throw new InvalidOperationException($"Insufficient stock for {product.Name}");
+
+                        var orderItem = new OrderItem
+                        {
+                            ProductId = product.Id,
+                            Quantity = requested.Quantity,
+                            // Snapshot the server-side price; ignore any client-supplied price.
+                            UnitPrice = product.Price
+                        };
+
+                        total += orderItem.UnitPrice * orderItem.Quantity;
+
+                        // Product.RowVersion is a concurrency token, so SaveChanges will fail
+                        // with DbUpdateConcurrencyException if another sale changed this row.
+                        product.StockQuantity -= orderItem.Quantity;
+
+                        orderItems.Add(orderItem);
+                    }
+
+                    // Reset identity in case a previous attempt was rolled back and retried.
+                    order.Id = 0;
+                    order.TotalAmount = total;
+                    order.Items = orderItems;
+
+                    _db.Orders.Add(order);
+                    await _db.SaveChangesAsync(cancellationToken); // assigns Order.Id
+
+                    foreach (var item in orderItems)
+                    {
+                        _db.StockAdjustments.Add(new StockAdjustment
+                        {
+                            ProductId = item.ProductId,
+                            QuantityChanged = -item.Quantity,
+                            AdjustmentType = StockAdjustmentType.Sale,
+                            Reason = $"Order {order.Id}",
+                            UserId = order.UserId // Record who made the sale
+                        });
+                    }
+
+                    await _db.SaveChangesAsync(cancellationToken); // persists adjustments
+                    await transaction.CommitAsync(cancellationToken);
+
+                    // Notify management only (Admin/Manager group); never all clients.
+                    await _hubContext.Clients.Group(OrderHub.ManagementGroup)
+                        .SendAsync("NewOrderReceived", order, cancellationToken);
+
+                    return order;
                 }
+                catch
+                {
+                    // Dispose would roll back anyway, but an explicit rollback keeps the
+                    // behavior obvious and releases the transaction before the exception
+                    // reaches the execution strategy / controller.
+                    try
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                    }
+                    catch
+                    {
+                        // Preserve the original exception if rollback itself fails.
+                    }
 
-                await _db.SaveChangesAsync(); // Final save for adjustments
-                await tx.CommitAsync();
-
-                // Notify all clients about the new order
-                await _hubContext.Clients.All.SendAsync("NewOrderReceived", order);
-
-                return order;
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                await tx.RollbackAsync();
-                throw; // Let controller handle and return 409
-            }
-            catch
-            {
-                await tx.RollbackAsync();
-                throw;
-            }
+                    throw;
+                }
+            });
         }
     }
 }

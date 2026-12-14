@@ -8,9 +8,15 @@ using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Ensure configuration is loaded from appsettings, environment-specific file and environment variables
+builder.Configuration.AddEnvironmentVariables();
+
 // Add services to the container.
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<AuditSaveChangesInterceptor>();
+builder.Services.AddHealthChecks();
 
 // Add HttpContextAccessor (used by Audit interceptor)
 builder.Services.AddHttpContextAccessor();
@@ -47,23 +53,41 @@ builder.Services.ConfigureApplicationCookie(options =>
 // Configure CORS
 builder.Services.AddCors(options =>
 {
-    // Policy name changed to "AllowAngular" so it matches usage below
     options.AddPolicy("AllowAngular", policy =>
     {
+        // Read allowed origins from configuration (supports environment variables)
+        var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? new[] { "http://localhost:4200" };
         policy.AllowAnyHeader()
               .AllowAnyMethod()
-              .WithOrigins("http://localhost:4200")
+              .WithOrigins(origins)
               .AllowCredentials(); // Required for SignalR
     });
 });
 
 // Configure DbContext with interceptor
 builder.Services.AddDbContext<ApplicationDbContext>((sp, options) =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
-           .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>()));
+{
+    var conn = builder.Configuration.GetConnectionString("DefaultConnection");
+    // Use SQL Server with transient fault handling enabled
+    options.UseSqlServer(conn, sqlOptions => sqlOptions.EnableRetryOnFailure())
+           .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>());
+});
 
 // Register domain services
 builder.Services.AddScoped<SimpleERP.Services.OrderService>();
+
+// AI assistant: settings are configuration driven (Ai__ApiKey etc.) and parsed
+// defensively so a bad hosting value cannot break the endpoint at startup.
+var aiSettings = SimpleERP.Services.Ai.AiSettings.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(aiSettings);
+
+builder.Services.AddHttpClient<SimpleERP.Services.Ai.IAiChatProvider, SimpleERP.Services.Ai.HttpAiChatProvider>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(aiSettings.TimeoutSeconds);
+});
+
+builder.Services.AddScoped<SimpleERP.Services.Ai.ErpSnapshotBuilder>();
+builder.Services.AddScoped<SimpleERP.Services.Ai.IAiAssistantService, SimpleERP.Services.Ai.AiAssistantService>();
 
 // Configure JWT Authentication
 builder.Services.AddAuthentication(options =>
@@ -74,6 +98,12 @@ builder.Services.AddAuthentication(options =>
 })
     .AddJwtBearer(options =>
     {
+        var secret = builder.Configuration["Jwt:Secret"] ?? builder.Configuration["Jwt:Key"]; // support legacy key name
+        if (string.IsNullOrEmpty(secret))
+        {
+            throw new InvalidOperationException("JWT secret is not configured. Set Jwt:Secret or environment variable Jwt__Secret.");
+        }
+
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -82,7 +112,25 @@ builder.Services.AddAuthentication(options =>
             ValidateIssuerSigningKey = true,
             ValidIssuer = builder.Configuration["Jwt:Issuer"],
             ValidAudience = builder.Configuration["Jwt:Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!))
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret))
+        };
+
+        // Browsers cannot set an Authorization header on a WebSocket handshake, so
+        // SignalR clients pass the JWT as ?access_token=... on the hub URL.
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+
+                if (!string.IsNullOrEmpty(accessToken) &&
+                    context.HttpContext.Request.Path.StartsWithSegments("/hubs/orders"))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            }
         };
     });
 
@@ -117,29 +165,40 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Apply any pending migrations at startup so DB schema matches model
-using (var scope = app.Services.CreateScope())
+// Apply migrations only in Development or when explicitly enabled via configuration
+var env = app.Environment;
+var applyMigrations = builder.Configuration.GetValue<bool>("Database:ApplyMigrations");
+if (env.IsDevelopment() || applyMigrations)
 {
-    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    db.Database.Migrate();
+    using (var scope = app.Services.CreateScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        db.Database.Migrate();
+    }
 }
 
-// Seed roles and admin user
-await SimpleERP.DbInitializer.SeedAsync(app.Services);
+// Seed roles and demo users only in Development or when explicitly enabled
+var enableSeed = builder.Configuration.GetValue<bool>("Seed:Enable");
+if (env.IsDevelopment() || enableSeed)
+{
+    await SimpleERP.DbInitializer.SeedAsync(app.Services);
+}
 
 // Configure the HTTP request pipeline.
 // Concurrency middleware should catch concurrency exceptions and return 409
 app.UseMiddleware<SimpleERP.Middleware.ConcurrencyExceptionMiddleware>();
 app.UseMiddleware<SimpleERP.Middleware.ExceptionMiddleware>();
 
-// Enable Swagger and Swagger UI for all environments temporarily so UI is available
-app.UseSwagger();
-app.UseSwaggerUI(c =>
+// Enable Swagger only for Development or when explicitly enabled
+if (env.IsDevelopment() || builder.Configuration.GetValue<bool>("Swagger:Enable"))
 {
-    c.SwaggerEndpoint("/swagger/v1/swagger.json", "Simple ERP API v1");
-    // Serve the UI at /swagger
-    c.RoutePrefix = "swagger";
-});
+    app.UseSwagger();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Simple ERP API v1");
+        c.RoutePrefix = "swagger";
+    });
+}
 
 // Commented out to avoid "Failed to determine the https port" warning while testing over HTTP
 // app.UseHttpsRedirection();
@@ -149,6 +208,9 @@ app.UseCors("AllowAngular");
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Health check endpoint
+app.MapHealthChecks("/health");
 
 app.MapControllers();
 app.MapHub<SimpleERP.Hubs.OrderHub>("/hubs/orders");

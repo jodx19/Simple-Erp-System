@@ -24,56 +24,61 @@ namespace SimpleERP
                 }
             }
 
-            // 2. Ensure Demo Accounts
-            // Admin Account
-            var adminEmail = "admin@erp.com";
-            var adminUser = await userManager.FindByEmailAsync(adminEmail);
-            if (adminUser == null)
+            // 2. Ensure Demo Accounts - create only if seeding is enabled (controlled by configuration)
+            var config = scope.ServiceProvider.GetService<IConfiguration>();
+            var enableSeed = config?.GetValue<bool>("Seed:Enable") ?? false;
+            if (enableSeed)
             {
-                adminUser = new ApplicationUser
+                // Admin Account
+                var adminEmail = "admin@erp.com";
+                var adminUser = await userManager.FindByEmailAsync(adminEmail);
+                if (adminUser == null)
                 {
-                    UserName = "admin",
-                    Email = adminEmail,
-                    FullName = "System Administrator",
-                    EmailConfirmed = true,
-                    IsActive = true
-                };
-                await userManager.CreateAsync(adminUser, "Admin123!");
-                await userManager.AddToRoleAsync(adminUser, "Admin");
-            }
+                    adminUser = new ApplicationUser
+                    {
+                        UserName = "admin",
+                        Email = adminEmail,
+                        FullName = "System Administrator",
+                        EmailConfirmed = true,
+                        IsActive = true
+                    };
+                    await userManager.CreateAsync(adminUser, "Admin123!");
+                    await userManager.AddToRoleAsync(adminUser, "Admin");
+                }
 
-            // Manager Account
-            var managerEmail = "manager@erp.com";
-            var managerUser = await userManager.FindByEmailAsync(managerEmail);
-            if (managerUser == null)
-            {
-                managerUser = new ApplicationUser
+                // Manager Account
+                var managerEmail = "manager@erp.com";
+                var managerUser = await userManager.FindByEmailAsync(managerEmail);
+                if (managerUser == null)
                 {
-                    UserName = "manager",
-                    Email = managerEmail,
-                    FullName = "Department Manager",
-                    EmailConfirmed = true,
-                    IsActive = true
-                };
-                await userManager.CreateAsync(managerUser, "Manager123!");
-                await userManager.AddToRoleAsync(managerUser, "Manager");
-            }
+                    managerUser = new ApplicationUser
+                    {
+                        UserName = "manager",
+                        Email = managerEmail,
+                        FullName = "Department Manager",
+                        EmailConfirmed = true,
+                        IsActive = true
+                    };
+                    await userManager.CreateAsync(managerUser, "Manager123!");
+                    await userManager.AddToRoleAsync(managerUser, "Manager");
+                }
 
-            // Employee Account
-            var employeeEmail = "employee@erp.com";
-            var employeeUser = await userManager.FindByEmailAsync(employeeEmail);
-            if (employeeUser == null)
-            {
-                employeeUser = new ApplicationUser
+                // Employee Account
+                var employeeEmail = "employee@erp.com";
+                var employeeUser = await userManager.FindByEmailAsync(employeeEmail);
+                if (employeeUser == null)
                 {
-                    UserName = "employee",
-                    Email = employeeEmail,
-                    FullName = "Staff Employee",
-                    EmailConfirmed = true,
-                    IsActive = true
-                };
-                await userManager.CreateAsync(employeeUser, "Employee123!");
-                await userManager.AddToRoleAsync(employeeUser, "Employee");
+                    employeeUser = new ApplicationUser
+                    {
+                        UserName = "employee",
+                        Email = employeeEmail,
+                        FullName = "Staff Employee",
+                        EmailConfirmed = true,
+                        IsActive = true
+                    };
+                    await userManager.CreateAsync(employeeUser, "Employee123!");
+                    await userManager.AddToRoleAsync(employeeUser, "Employee");
+                }
             }
 
             // 3. Ensure Company Settings

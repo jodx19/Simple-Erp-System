@@ -1,0 +1,74 @@
+@if (isOpen()) {
+<section class="ai-panel" role="dialog" aria-label="ERP AI assistant" aria-modal="false">
+  <header class="ai-header">
+    <div class="ai-heading">
+      <span class="ai-orb"><mat-icon>auto_awesome</mat-icon></span>
+      <div class="ai-titles">
+        <strong>ERP Assistant</strong>
+        <small>Grounded in live ERP data</small>
+      </div>
+    </div>
+    <button mat-icon-button type="button" class="ai-close" (click)="close()" aria-label="Close assistant">
+      <mat-icon>close</mat-icon>
+    </button>
+  </header>
+
+  <div class="ai-messages" aria-live="polite">
+    @if (messages().length === 0) {
+    <div class="ai-welcome">
+      <mat-icon>insights</mat-icon>
+      <p>Ask about products, stock levels, orders or how to use the system. Answers only use your ERP data.</p>
+    </div>
+    }
+
+    @for (message of messages(); track $index) {
+    <div class="ai-bubble" [class.from-user]="message.role === 'user'"
+      [class.from-assistant]="message.role === 'assistant'">
+      <p [innerHTML]="formatReply(message.content)"></p>
+      @if (message.fallback) {
+      <span class="ai-tag"><mat-icon inline>storage</mat-icon> database answer</span>
+      }
+    </div>
+    }
+
+    @if (isSending()) {
+    <div class="ai-bubble from-assistant ai-typing" aria-label="Assistant is typing">
+      <span></span><span></span><span></span>
+    </div>
+    }
+
+    <div #scrollAnchor class="ai-scroll-anchor"></div>
+  </div>
+
+  @if (notice()) {
+  <p class="ai-notice"><mat-icon inline>info</mat-icon> {{ notice() }}</p>
+  }
+
+  @if (error()) {
+  <p class="ai-error"><mat-icon inline>error_outline</mat-icon> {{ error() }}</p>
+  }
+
+  <div class="ai-chips">
+    @for (suggestion of suggestions(); track suggestion) {
+    <button type="button" class="ai-chip" (click)="useSuggestion(suggestion)" [disabled]="isSending()">
+      {{ suggestion }}
+    </button>
+    }
+  </div>
+
+  <div class="ai-composer">
+    <textarea #composer rows="1" maxlength="2000" placeholder="Ask the ERP assistant…" [value]="draft()"
+      (input)="onDraftInput($event)" (keydown)="onKeydown($event)" [disabled]="isSending()"
+      aria-label="Message"></textarea>
+    <button mat-icon-button type="button" class="ai-send" (click)="send()"
+      [disabled]="isSending() || !draft().trim()" aria-label="Send message">
+      <mat-icon>send</mat-icon>
+    </button>
+  </div>
+</section>
+}
+
+<button type="button" class="ai-fab" (click)="toggle()" [class.is-open]="isOpen()" [attr.aria-expanded]="isOpen()"
+  aria-label="AI assistant" aria-haspopup="dialog">
+  <mat-icon>{{ isOpen() ? 'close' : 'auto_awesome' }}</mat-icon>
+</button>

@@ -7,7 +7,9 @@ using SimpleERP.Services;
 
 namespace SimpleERP.Controllers
 {
-    [Authorize(Roles = "Admin,Manager")]
+    // Creating an order must also work for Employees (POS checkout), while
+    // listing/reading orders stays restricted to Admin and Manager.
+    [Authorize]
     public class OrdersController : BaseApiController
     {
         private readonly OrderService _orderService;
@@ -20,6 +22,10 @@ namespace SimpleERP.Controllers
         }
 
         [HttpPost]
+        [Authorize(Roles = "Admin,Manager,Employee")]
+        [ProducesResponseType(typeof(Order), StatusCodes.Status201Created)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
         public async Task<ActionResult<Order>> CreateOrder([FromBody] DTOs.OrderCreateDto request)
         {
             try
@@ -57,6 +63,7 @@ namespace SimpleERP.Controllers
         }
 
         [HttpGet]
+        [Authorize(Roles = "Admin,Manager")]
         public async Task<ActionResult<IEnumerable<Order>>> GetOrders()
         {
             var user = HttpContext.User;
@@ -81,6 +88,7 @@ namespace SimpleERP.Controllers
         }
 
         [HttpGet("{id}")]
+        [Authorize(Roles = "Admin,Manager")]
         public async Task<ActionResult<Order>> GetOrder(int id)
         {
             var order = await _db.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);

@@ -31,6 +31,7 @@ namespace SimpleERP.Controllers
         }
 
         [HttpPost]
+        [ProducesResponseType(typeof(Supplier), StatusCodes.Status201Created)]
         public async Task<ActionResult<Supplier>> CreateSupplier(Supplier supplier)
         {
             _context.Suppliers.Add(supplier);

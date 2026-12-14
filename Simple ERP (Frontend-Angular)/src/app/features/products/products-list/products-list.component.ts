@@ -216,7 +216,7 @@ export class ProductsListComponent implements OnInit, AfterViewInit {
             this.showSuccess('Product added successfully');
             this.refreshTable();
           },
-          error: () => this.showError('Failed to add product'),
+          error: (err) => this.showError(this.errorMessage(err, 'Failed to add product')),
         });
       }
     });
@@ -235,7 +235,7 @@ export class ProductsListComponent implements OnInit, AfterViewInit {
             this.showSuccess('Product updated successfully');
             this.refreshTable();
           },
-          error: () => this.showError('Failed to update product'),
+          error: (err) => this.showError(this.errorMessage(err, 'Failed to update product')),
         });
       }
     });
@@ -384,5 +384,11 @@ export class ProductsListComponent implements OnInit, AfterViewInit {
 
   private showError(msg: string): void {
     this.snackBar.open(msg, 'Close', { duration: 5000, panelClass: 'error-snackbar' });
+  }
+
+  // Surfaces validation details sent by the API (e.g. duplicate SKU) instead of a generic message.
+  private errorMessage(err: any, fallback: string): string {
+    const message = typeof err?.error === 'string' ? err.error : err?.error?.message;
+    return message || fallback;
   }
 }
