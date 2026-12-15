@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
-import { Observable, map, tap } from 'rxjs';
+import { Observable, Subject, map, tap } from 'rxjs';
 import { jwtDecode } from 'jwt-decode';
 import { ErpApiClient, UserLoginDto, UserRegisterDto } from '../api/erp.api';
 import { environment } from '../../../environments/environment';
@@ -28,6 +28,10 @@ export class AuthService {
   private http = inject(HttpClient);
   private api = inject(ErpApiClient);
   private router = inject(Router);
+  private readonly logoutSubject = new Subject<void>();
+
+  /** Emits whenever the local session is cleared (logout button or 401). */
+  readonly logout$: Observable<void> = this.logoutSubject.asObservable();
 
   login(email: string, password: string): Observable<void> {
     const body: UserLoginDto = { email, password };
@@ -123,6 +127,7 @@ export class AuthService {
 
   logout(): void {
     localStorage.removeItem(TOKEN_KEY);
+    this.logoutSubject.next();
     this.router.navigate(['/login']);
   }
 }

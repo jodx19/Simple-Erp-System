@@ -50,7 +50,13 @@ namespace SimpleERP.Services
                 // tracker and recreate the order items instead of re-adding tracked entities.
                 _db.ChangeTracker.Clear();
 
-                await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+                // Relational providers (SQL Server in production) run the order + stock
+                // update atomically inside a transaction. Non-relational providers such
+                // as EF Core InMemory (used only by unit tests) do not support transactions.
+                var useTransaction = _db.Database.IsRelational();
+                await using var transaction = useTransaction
+                    ? await _db.Database.BeginTransactionAsync(cancellationToken)
+                    : null;
 
                 try
                 {
@@ -113,7 +119,10 @@ namespace SimpleERP.Services
                     }
 
                     await _db.SaveChangesAsync(cancellationToken); // persists adjustments
-                    await transaction.CommitAsync(cancellationToken);
+                    if (transaction is not null)
+                    {
+                        await transaction.CommitAsync(cancellationToken);
+                    }
 
                     // Notify management only (Admin/Manager group); never all clients.
                     await _hubContext.Clients.Group(OrderHub.ManagementGroup)
@@ -126,13 +135,16 @@ namespace SimpleERP.Services
                     // Dispose would roll back anyway, but an explicit rollback keeps the
                     // behavior obvious and releases the transaction before the exception
                     // reaches the execution strategy / controller.
-                    try
+                    if (transaction is not null)
                     {
-                        await transaction.RollbackAsync(cancellationToken);
-                    }
-                    catch
-                    {
-                        // Preserve the original exception if rollback itself fails.
+                        try
+                        {
+                            await transaction.RollbackAsync(cancellationToken);
+                        }
+                        catch
+                        {
+                            // Preserve the original exception if rollback itself fails.
+                        }
                     }
 
                     throw;

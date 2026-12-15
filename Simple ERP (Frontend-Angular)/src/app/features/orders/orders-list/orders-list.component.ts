@@ -16,7 +16,9 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatMenuModule } from '@angular/material/menu';
 import { NgChartsModule } from 'ng2-charts';
 import { ChartConfiguration } from 'chart.js';
+import { Subscription } from 'rxjs';
 import { ErpApiClient, Order } from '../../../core/api/erp.api';
+import { OrderRealtimeService } from '../../../core/services/order-realtime.service';
 
 @Component({
   selector: 'app-orders-list',
@@ -46,6 +48,8 @@ import { ErpApiClient, Order } from '../../../core/api/erp.api';
 export class OrdersListComponent implements OnInit, OnDestroy {
   private api = inject(ErpApiClient);
   private cdr = inject(ChangeDetectorRef);
+  private realtime = inject(OrderRealtimeService);
+  private realtimeSub?: Subscription;
 
   orders: Order[] = [];
   filteredOrders: Order[] = [];
@@ -162,17 +166,24 @@ export class OrdersListComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.loadOrders();
+    this.realtime.start();
+    this.realtimeSub = this.realtime.newOrder$.subscribe(() => this.loadOrders(true));
   }
 
-  ngOnDestroy(): void {}
+  ngOnDestroy(): void {
+    this.realtimeSub?.unsubscribe();
+  }
 
-  loadOrders(): void {
-    this.isLoading = true;
-    this.hasError = false;
-    this.cdr.detectChanges();
+  loadOrders(silent = false): void {
+    if (!silent) {
+      this.isLoading = true;
+      this.hasError = false;
+      this.cdr.detectChanges();
+    }
 
     this.api.ordersAll().subscribe({
       next: (data) => {
+        this.hasError = false;
         this.orders = [...data].sort((a, b) => 
           new Date(b.orderDate!).getTime() - new Date(a.orderDate!).getTime()
         );
@@ -189,7 +200,9 @@ export class OrdersListComponent implements OnInit, OnDestroy {
         this.cdr.detectChanges();
       },
       error: () => {
-        this.hasError = true;
+        if (!silent) {
+          this.hasError = true;
+        }
         this.isLoading = false;
         this.cdr.detectChanges();
       }

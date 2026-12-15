@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -9,12 +9,13 @@ import { MatTableModule } from '@angular/material/table';
 import { MatButtonModule } from '@angular/material/button';
 import { NgChartsModule } from 'ng2-charts';
 import { ChartConfiguration } from 'chart.js';
-import { forkJoin, of } from 'rxjs';
+import { Subscription, forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { ChangeDetectionStrategy } from '@angular/core';
 import { ErpApiClient, Order, DashboardStatsDto, Product } from '../../core/api/erp.api';
 import { ProductService } from '../../core/services/product.service';
 import { AuthService } from '../../core/services/auth.service';
+import { OrderRealtimeService } from '../../core/services/order-realtime.service';
 
 @Component({
   selector: 'app-dashboard',
@@ -34,11 +35,13 @@ import { AuthService } from '../../core/services/auth.service';
   styleUrl: './dashboard.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class DashboardComponent implements OnInit {
+export class DashboardComponent implements OnInit, OnDestroy {
   private api = inject(ErpApiClient);
   private cdr = inject(ChangeDetectorRef);
   private productService = inject(ProductService);
   private auth = inject(AuthService);
+  private realtime = inject(OrderRealtimeService);
+  private realtimeSub?: Subscription;
 
   // Orders listing and sales reporting are Admin/Manager-only on the API.
   get canViewOrders(): boolean {
@@ -103,10 +106,18 @@ export class DashboardComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadData();
+    this.realtime.start();
+    this.realtimeSub = this.realtime.newOrder$.subscribe(() => this.loadData(true));
   }
 
-  loadData(): void {
-    this.isLoading = true;
+  ngOnDestroy(): void {
+    this.realtimeSub?.unsubscribe();
+  }
+
+  loadData(silent = false): void {
+    if (!silent) {
+      this.isLoading = true;
+    }
     this.hasError = false;
 
     // Only request the orders feed when the role is allowed to read it; otherwise
@@ -121,6 +132,7 @@ export class DashboardComponent implements OnInit {
       products: this.productService.getProducts().pipe(catchError(() => of([] as Product[])))
     }).subscribe({
       next: ({ stats, orders, products }) => {
+        this.hasError = false;
         this.stats = stats;
 
         // Recent Orders
@@ -155,7 +167,9 @@ export class DashboardComponent implements OnInit {
         this.cdr.detectChanges();
       },
       error: () => {
-        this.hasError = true;
+        if (!silent) {
+          this.hasError = true;
+        }
         this.isLoading = false;
         this.cdr.detectChanges();
       }

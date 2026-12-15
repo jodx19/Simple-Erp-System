@@ -378,33 +378,60 @@ namespace SimpleERP.Services.Ai
         private static string AccessSummary(string role) => role switch
         {
             "Admin" =>
-                "Admin can view all ERP data: products/stock, orders and revenue, customers, suppliers, sales reports, users/roles summary, activity log and company settings.",
+                "Admin can view all ERP data: products/stock, orders and revenue, customers, suppliers, sales-by-date reports (Reports API only), users/roles summary, activity log and company settings.",
             "Manager" =>
-                "Manager can view products/stock, orders and revenue, customers, suppliers and sales reports. Manager CANNOT view users/team data, activity logs or company settings.",
+                "Manager can view products/stock, orders and revenue, customers, suppliers and sales-by-date reports (Reports API only). Manager CANNOT view users/team data, activity logs or company settings.",
             _ =>
                 "Employee can only view product catalog, stock levels and how-to guidance (including POS checkout). Employee CANNOT view order lists, revenue, reports, customer/supplier data, users/team data, activity logs or company settings."
         };
 
-        private static string BuildRoleGuide(string role) => role switch
+        // Strict grounding rule: this guide is the ONLY source of UI/workflow facts.
+        // Anything not listed here (extra filters, exports, emailing, receipts, report
+        // screens, etc.) must not be described by the assistant.
+        internal static string BuildRoleGuide(string role)
         {
-            "Admin" =>
-                "Allowed screens/actions: POS (create sales), Products (catalog, stock adjustments, pricing), " +
-                "Orders (history, statuses, totals), Customers, Suppliers, Reports (sales by date), " +
-                "Users (assign roles, activate/deactivate accounts), Activity Logs, Company Settings. " +
-                "Workflow: a POS sale validates stock, uses server-side prices and records order items while " +
-                "deducting stock inside one transaction; stock at or below its low-stock threshold is flagged for restocking.",
-            "Manager" =>
-                "Allowed screens/actions: POS (create sales), Products (catalog, stock adjustments, pricing), " +
-                "Orders (history, statuses, totals), Customers, Suppliers, Reports (sales by date). " +
-                "Users/roles management, activity logs and company settings are Admin-only. " +
-                "Workflow: a POS sale validates stock, uses server-side prices and deducts stock inside one transaction; " +
-                "stock at or below its low-stock threshold is flagged for restocking.",
-            _ =>
-                "Allowed screens/actions: Products (read-only catalog and stock levels) and POS (create sales). " +
-                "Orders list, revenue, reports, customers, suppliers, users/roles, activity logs and company settings " +
-                "are restricted to Admin/Manager accounts. Workflow: a POS sale validates stock, uses server-side prices " +
-                "and deducts stock automatically."
-        };
+            const string dashboard =
+                "Dashboard (KPI cards Today's Revenue, Stock Valuation, Daily Orders and Stock Alerts; " +
+                "Revenue Performance 7-day bar chart; Inventory Flow chart; Refresh Dashboard button; " +
+                "Recent Transactions table with a View All Transactions link to Orders)";
+            const string pos =
+                "POS (Search Items box by Name or SKU that also accepts barcode scans; click a product card to add it to the cart; " +
+                "adjust cart quantity with the - and + buttons; Clear Basket button; Payment Method select with Cash, Credit Card, " +
+                "Bank Transfer and Other; optional Order Notes; Complete Purchase button; the server validates stock, " +
+                "recalculates prices, deducts stock and records the order)";
+            const string inventory =
+                "Inventory (products list with search, Category, Status and Stock filters; New Product button; per-row menu with " +
+                "Edit Details, Hide Product/Show Product and Delete Permanently; the Adjust Stock, Transfer Stock and Restock menu " +
+                "items are placeholders only and do not change stock)";
+            const string orders =
+                "Orders (order list; Search Customer or ID field; Status, Payment and Date Range select filters; clicking a row opens " +
+                "the Order Details drawer; the Edit Order, Cancel Order and Download Invoice buttons are placeholders only)";
+            const string teamManagement =
+                "Team Management (Admin only: user search, Role and Status filters; row menu with View Full Profile, " +
+                "Suspend Access/Restore Access and Modify Authority with Make Admin/Make Manager/Make Employee; " +
+                "the Invite User button is a placeholder only)";
+            const string reportsNote =
+                "There is no Reports menu screen, report page, report date picker or report filters: sales-by-date reports exist only " +
+                "as the Reports API and are restricted to Admin/Manager.";
+
+            return role switch
+            {
+                "Admin" =>
+                    $"Documented screens and controls (the ONLY UI facts you may describe): {dashboard}; {pos}; {inventory}; {orders}; " +
+                    $"Customers (CRM) and Suppliers (SRM) list screens; {teamManagement}; " +
+                    "Activity Trail (recorded activity log entries); Settings (company settings form). " +
+                    $"{reportsNote} Never describe controls, filters, steps, exports, printing, emailing or screens not explicitly listed here.",
+                "Manager" =>
+                    $"Documented screens and controls (the ONLY UI facts you may describe): {dashboard}; {pos}; {inventory}; {orders}; " +
+                    "Customers (CRM) and Suppliers (SRM) list screens. Team Management, Activity Trail and Settings are Admin-only. " +
+                    $"{reportsNote} Never describe controls, filters, steps, exports, printing, emailing or screens not explicitly listed here.",
+                _ =>
+                    $"Documented screens and controls (the ONLY UI facts you may describe): {dashboard} but the Recent Transactions table " +
+                    $"and View All Transactions link are hidden for Employee accounts; {pos}. Employees cannot open Inventory, Orders, " +
+                    "Customers, Suppliers, Team Management, Activity Trail or Settings, and cannot view the product catalog outside POS. " +
+                    $"{reportsNote} Never describe controls, filters, steps, exports, printing, emailing or screens not explicitly listed here."
+            };
+        }
 
         private static string BuildPromptContext(
             ErpSnapshot snapshot,
@@ -417,7 +444,7 @@ namespace SimpleERP.Services.Ai
             builder.AppendLine($"Current UTC time: {DateTime.UtcNow:yyyy-MM-dd HH:mm}");
             builder.AppendLine($"User role: {snapshot.Role}");
             builder.AppendLine($"Role access: {AccessSummary(snapshot.Role)}");
-            builder.AppendLine($"Role guide: {snapshot.RoleGuide}");
+            builder.AppendLine($"Role guide (ONLY documented UI/workflow facts): {snapshot.RoleGuide}");
             builder.AppendLine($"Active products (distinct): {snapshot.ActiveProductCount}");
             builder.AppendLine($"Total stock units (sum of quantities across active products): {snapshot.TotalStockUnits}");
             builder.AppendLine($"Inventory value: USD {snapshot.InventoryValue.ToString("0.00", inv)}");
