@@ -117,6 +117,7 @@ namespace SimpleERP.Services.Ai
                 builder.AppendLine("   - Employee can only access product catalog, stock levels and how-to guidance (including POS checkout).");
                 builder.AppendLine("   - Employee does NOT have access to revenue, order lists, reports, customer/supplier data, users/team data, activity logs or company settings. If asked, refuse politely and point them to an Admin or Manager.");
             }
+            builder.AppendLine("7. For how-to/workflow questions, describe only steps supported by <erp_context>: POS creates sales from a product cart and deducts stock, Products manages catalog/stock, Orders lists order history and statuses, Reports groups sales by date, Customers/Suppliers manage records, Users manages roles/activation (Admin only). Never invent extra screens, filters, exports, emailing or receipt printing.");
             builder.AppendLine();
             builder.AppendLine("<erp_context>");
             builder.AppendLine(snapshot.PromptContext.TrimEnd());
@@ -180,6 +181,19 @@ namespace SimpleERP.Services.Ai
             bool Mentions(params string[] keywords) =>
                 keywords.Any(k => query.Contains(k, StringComparison.Ordinal));
 
+            // 0. Workflow / how-to questions are safe for every role, unless the user is
+            // actually asking for a number/report (e.g. "how many users?").
+            var asksHowTo = Mentions(
+                "how do i", "how to", "how can i", "how can", "guide", "help me", "help",
+                "كيف", "مساعدة", "شرح", "طريقة");
+
+            var asksForData = Mentions(
+                "how many", "number of", "count", "total",
+                "عدد", "كم", "إجمالي", "اجمالي");
+
+            if (asksHowTo && !asksForData)
+                return BuildWorkflowGuide(snapshot, query, arabic);
+
             // 1. Users / team / roles (Admin only).
             if (Mentions(
                     "user", "users", "team", "role", "roles", "staff", "member", "members", "crew",
@@ -192,19 +206,7 @@ namespace SimpleERP.Services.Ai
                 return AccessDenied(snapshot.Role, arabic, "User and team data", "بيانات المستخدمين والفريق", adminOnly: true);
             }
 
-            // 2. How-to questions are safe for every role.
-            if (Mentions("how do i", "how to", "how can i", "guide", "help me", "help", "كيف", "مساعدة", "شرح"))
-            {
-                return "Quick guide:\n" +
-                       "• POS — select products, review the cart and complete the sale; stock is deducted automatically.\n" +
-                       "• Products — catalog, SKU, price, stock level and low-stock threshold.\n" +
-                       "• Orders — order history and totals (Admin/Manager).\n" +
-                       "• Customers & Suppliers — records, contacts and status (Admin/Manager).\n" +
-                       "• Users — accounts, roles and activation (Admin only).\n" +
-                       "Ask me about a product name or SKU to check its stock.";
-            }
-
-            // 3. Activity / audit log (Admin only).
+            // 2. Activity / audit log (Admin only).
             if (Mentions(
                     "logs", "audit", "activity log", "activity logs", "activity", "system log", "system logs",
                     "سجل النشاط", "سجلات النشاط", "سجل التدقيق", "سجلات التدقيق", "التدقيق",
@@ -265,6 +267,19 @@ namespace SimpleERP.Services.Ai
                 return DescribeLowStock(snapshot, arabic);
             }
 
+            // 8b. Stock counts — clarify distinct products vs total stock units (all roles).
+            if (Mentions(
+                    "how many product", "how many item", "how many units", "number of product",
+                    "product count", "products count", "how many in stock", "how many are in stock",
+                    "total units", "stock units", "total stock", "stock quantity", "inventory units",
+                    "how much stock",
+                    "كم منتج", "كام منتج", "كم عدد المنتجات", "عدد المنتجات", "عدد المنتج",
+                    "عدد الوحدات", "كم وحدة", "كام وحدة", "إجمالي المخزون", "اجمالي المخزون",
+                    "اجمالى المخزون", "كميات المخزون", "كم قطعة", "كام قطعة", "كم قطعه", "عدد القطع"))
+            {
+                return DescribeStockCounts(snapshot, arabic);
+            }
+
             // 9. Orders / revenue / sales reports (Admin + Manager; Employee refused).
             var asksForManagementData = Mentions(
                 "revenue", "sales", "sale", "orders", "order", "invoice", "invoices", "profit",
@@ -314,19 +329,19 @@ namespace SimpleERP.Services.Ai
             if (!snapshot.CanViewOperations)
             {
                 return arabic
-                    ? $"لمحة عن الكتالوج: {snapshot.ActiveProductCount} منتج نشط (قيمة المخزون USD {Money(snapshot.InventoryValue)})، " +
+                    ? $"لمحة عن الكتالوج: {snapshot.ActiveProductCount} منتج نشط ({snapshot.TotalStockUnits} وحدة إجمالًا)، قيمة المخزون USD {Money(snapshot.InventoryValue)}، " +
                       $"{snapshot.LowStockCount} عند الحد الأدنى أو أقل و{snapshot.OutOfStockCount} نفد من المخزون. اسألني عن اسم منتج أو SKU لمعرفة حالته."
-                    : $"Catalog snapshot: {snapshot.ActiveProductCount} active products (inventory value " +
-                      $"USD {Money(snapshot.InventoryValue)}), {snapshot.LowStockCount} at or below threshold and " +
+                    : $"Catalog snapshot: {snapshot.ActiveProductCount} active products ({snapshot.TotalStockUnits} units in total), inventory value " +
+                      $"USD {Money(snapshot.InventoryValue)}, {snapshot.LowStockCount} at or below threshold and " +
                       $"{snapshot.OutOfStockCount} out of stock. Ask me about a product name or SKU for its stock status.";
             }
 
             return arabic
-                ? $"ملخص التشغيل: {snapshot.ActiveProductCount} منتج نشط (قيمة المخزون USD {Money(snapshot.InventoryValue)})، " +
+                ? $"ملخص التشغيل: {snapshot.ActiveProductCount} منتج نشط ({snapshot.TotalStockUnits} وحدة) بقيمة مخزون USD {Money(snapshot.InventoryValue)}، " +
                   $"{snapshot.LowStockCount} عند الحد الأدنى أو أقل ({snapshot.OutOfStockCount} نفد). " +
                   $"اليوم: {snapshot.TodayOrders} طلب بقيمة USD {Money(snapshot.TodayRevenue)}؛ {snapshot.PendingOrders} طلب قيد الانتظار."
-                : $"Operational snapshot: {snapshot.ActiveProductCount} active products (inventory value " +
-                  $"USD {Money(snapshot.InventoryValue)}), {snapshot.LowStockCount} at or below threshold " +
+                : $"Operational snapshot: {snapshot.ActiveProductCount} active products ({snapshot.TotalStockUnits} units) with inventory value " +
+                  $"USD {Money(snapshot.InventoryValue)}, {snapshot.LowStockCount} at or below threshold " +
                   $"({snapshot.OutOfStockCount} out of stock). Today: {snapshot.TodayOrders} orders worth " +
                   $"USD {Money(snapshot.TodayRevenue)}; {snapshot.PendingOrders} order(s) still pending.";
         }
@@ -528,15 +543,127 @@ namespace SimpleERP.Services.Ai
         private static string DescribeCatalog(ErpSnapshot snapshot, bool arabic)
         {
             var builder = new StringBuilder(arabic
-                ? $"الكتالوج: {snapshot.ActiveProductCount} منتج نشط بقيمة مخزون إجمالية USD {Money(snapshot.InventoryValue)}. " +
+                ? $"الكتالوج: {snapshot.ActiveProductCount} منتج نشط (منتجات مختلفة) بإجمالي {snapshot.TotalStockUnits} وحدة في المخزون " +
+                  $"وقيمة مخزون USD {Money(snapshot.InventoryValue)}. " +
                   $"{snapshot.LowStockCount} منتج عند الحد الأدنى أو أقل و{snapshot.OutOfStockCount} نفد من المخزون."
-                : $"Catalog: {snapshot.ActiveProductCount} active products with a total inventory value of " +
-                  $"USD {Money(snapshot.InventoryValue)}. {snapshot.LowStockCount} product(s) are at or below " +
+                : $"Catalog: {snapshot.ActiveProductCount} active products (distinct) with {snapshot.TotalStockUnits} total stock units " +
+                  $"and an inventory value of USD {Money(snapshot.InventoryValue)}. {snapshot.LowStockCount} product(s) are at or below " +
                   $"their low-stock threshold and {snapshot.OutOfStockCount} are out of stock.");
 
             builder.AppendLine();
             builder.Append(DescribeLowStock(snapshot, arabic));
             return builder.ToString();
+        }
+
+        private static string DescribeStockCounts(ErpSnapshot snapshot, bool arabic)
+        {
+            if (arabic)
+            {
+                return $"عدد المنتجات النشطة (منتجات مختلفة): {snapshot.ActiveProductCount}\n" +
+                       $"إجمالي وحدات المخزون (مجموع الكميات): {snapshot.TotalStockUnits} وحدة\n" +
+                       $"عند الحد الأدنى للمخزون أو أقل: {snapshot.LowStockCount} | نفد من المخزون: {snapshot.OutOfStockCount}\n" +
+                       $"قيمة المخزون: USD {Money(snapshot.InventoryValue)}";
+            }
+
+            return $"Active products (distinct): {snapshot.ActiveProductCount}\n" +
+                   $"Total stock units (sum of quantities): {snapshot.TotalStockUnits}\n" +
+                   $"At or below low-stock threshold: {snapshot.LowStockCount} | Out of stock: {snapshot.OutOfStockCount}\n" +
+                   $"Inventory value: USD {Money(snapshot.InventoryValue)}";
+        }
+
+        private static string BuildWorkflowGuide(ErpSnapshot snapshot, string query, bool arabic)
+        {
+            bool Mentions(params string[] keywords) =>
+                keywords.Any(k => query.Contains(k, StringComparison.Ordinal));
+
+            var canManageOps = snapshot.CanViewOperations;
+
+            if (Mentions("user", "users", "role", "roles", "permission", "permissions", "activate", "deactivate", "account",
+                         "مستخدم", "يوزر", "صلاحية", "صلاحيات", "أدوار", "ادوار", "تفعيل", "تعطيل", "حساب"))
+            {
+                if (snapshot.CanViewUsers)
+                {
+                    return arabic
+                        ? "إدارة المستخدمين والأدوار (Admin فقط):\n" +
+                          "• من شاشة Users يمكنك تغيير دور المستخدم بين Admin وManager وEmployee.\n" +
+                          "• يمكنك تفعيل أو تعطيل الحساب؛ الحساب المعطّل لا يستطيع تسجيل الدخول.\n" +
+                          "• كن حذرًا: تغيير الصلاحيات يؤثر مباشرة على ما يمكن للمستخدم رؤيته وتعديله."
+                        : "Users & roles workflow (Admin only):\n" +
+                          "• Open Users to change an account's role between Admin, Manager and Employee.\n" +
+                          "• Activate or deactivate an account; deactivated users cannot sign in.\n" +
+                          "• Be careful: role changes immediately change what the user can view and edit.";
+                }
+
+                return AccessDenied(snapshot.Role, arabic, "Managing users and roles", "إدارة المستخدمين والأدوار", adminOnly: true);
+            }
+
+            if (Mentions("order", "orders", "invoice", "report", "reports", "sales report", "customer", "supplier",
+                         "طلب", "طلبات", "فاتورة", "فواتير", "تقرير", "تقارير", "عميل", "عملاء", "مورد", "موردين"))
+            {
+                if (!canManageOps)
+                {
+                    return arabic
+                        ? "الطلبات والتقارير والعملاء والموردون متاحون لـ Admin وManager فقط. يمكنك إنشاء عمليات بيع من POS، وأنا أساعدك في المنتجات والمخزون."
+                        : "Orders, reports, customers and suppliers are available to Admin and Manager accounts only. You can create sales from POS, and I can help with products and stock.";
+                }
+
+                return arabic
+                    ? "دليل الطلبات والتقارير:\n" +
+                      "• شاشة Orders تعرض كل عمليات البيع مع الحالة (Pending، Processing، Shipped، Delivered، Cancelled) والإجماليات.\n" +
+                      "• Reports تعرض المبيعات مجمّعة حسب التاريخ.\n" +
+                      "• Customers وSuppliers لإدارة بيانات العملاء والموردين وحالتهم."
+                    : "Orders & reports workflow:\n" +
+                      "• Orders lists every sale with its status (Pending, Processing, Shipped, Delivered, Cancelled) and totals.\n" +
+                      "• Reports shows sales grouped by date.\n" +
+                      "• Customers and Suppliers manage customer and supplier records and status.";
+            }
+
+            if (Mentions("pos", "point of sale", "checkout", "ring up", "sell", "sale", "create a sale", "make a sale",
+                         "record a sale", "complete a sale", "نقطة البيع", "نقطه البيع", "كاشير", "بيع", "أبيع"))
+            {
+                return arabic
+                    ? "خطوات البيع في POS:\n" +
+                      "• افتح شاشة POS واختر المنتجات أو امسح الباركود.\n" +
+                      "• راجع الكميات والأسعار في السلة واختر طريقة الدفع.\n" +
+                      "• أكمل البيع؛ السيرفر يتحقق من المخزون ويحسب الأسعار ويخصم الكميات ويسجل الطلب تلقائيًا."
+                    : "POS checkout steps:\n" +
+                      "• Open POS, pick products or scan a barcode.\n" +
+                      "• Review quantities and prices in the cart, then choose the payment method.\n" +
+                      "• Complete the sale; the server validates stock, recalculates prices, deducts quantities and records the order automatically.";
+            }
+
+            if (Mentions("product", "products", "stock", "inventory", "sku", "price", "adjust", "restock",
+                         "منتج", "منتجات", "مخزون", "جرد", "تعديل المخزون", "سعر", "أسعار"))
+            {
+                var who = snapshot.CanViewOperations
+                    ? (arabic ? "يمكن لـ Admin وManager إضافة المنتجات وتعديلها وضبط المخزون." : "Admin/Manager can create or edit products and adjust stock.")
+                    : (arabic ? "إضافة أو تعديل المنتجات متاحة لـ Admin وManager فقط؛ يمكنك عرض الكتالوج واستخدام POS." : "Adding or editing products is restricted to Admin/Manager; you can view the catalog and use POS.");
+
+                return arabic
+                    ? "دليل المنتجات والمخزون:\n" +
+                      "• شاشة Products تعرض SKU والسعر والكمية والتصنيف والمورد وحد المخزون المنخفض.\n" +
+                      $"• {who}\n" +
+                      "• المنتجات عند حد المخزون أو أقل تُعلَّم لنقص المخزون، والمنتجات التي كميتها 0 تكون نفدت من المخزون."
+                    : "Products & inventory workflow:\n" +
+                      "• The Products screen shows SKU, price, stock quantity, category, supplier and low-stock threshold.\n" +
+                      $"• {who}\n" +
+                      "• Items at or below the threshold are flagged for restocking, and items with quantity 0 are out of stock.";
+            }
+
+            if (arabic)
+            {
+                return snapshot.Role == "Admin"
+                    ? "أقدر أساعدك في: المنتجات والمخزون، الطلبات والإيرادات، العملاء والموردين، التقارير، المستخدمين والأدوار، سجل النشاط، وإعدادات الشركة. اسألني عن أي مجال منهم."
+                    : snapshot.Role == "Manager"
+                        ? "أقدر أساعدك في: المنتجات والمخزون، الطلبات والإيرادات، العملاء والموردين، والتقارير. بيانات المستخدمين وسجل النشاط والإعدادات متاحة لـ Admin فقط."
+                        : "أقدر أساعدك في: كتالوج المنتجات وحالات المخزون وخطوات البيع في POS. الطلبات والإيرادات والعملاء والموردين والمستخدمين متاحة لـ Admin/Manager فقط.";
+            }
+
+            return snapshot.Role == "Admin"
+                ? "I can help with: products and stock, orders and revenue, customers and suppliers, reports, users and roles, activity logs, and company settings. Ask me about any of them."
+                : snapshot.Role == "Manager"
+                    ? "I can help with: products and stock, orders and revenue, customers and suppliers, and reports. Users, activity logs and company settings are Admin-only."
+                    : "I can help with: the product catalog, stock status and POS checkout steps. Orders, revenue, customers, suppliers and users are restricted to Admin/Manager accounts.";
         }
 
         private static string DescribeProducts(IReadOnlyList<ProductLine> products, bool arabic)

@@ -67,9 +67,12 @@ namespace SimpleERP.Services.Ai
         public IReadOnlyList<ProductLine> LowStock { get; init; } = Array.Empty<ProductLine>();
         public IReadOnlyList<CategoryLine> Categories { get; init; } = Array.Empty<CategoryLine>();
         public int ActiveProductCount { get; init; }
+        public int TotalStockUnits { get; init; }
         public decimal InventoryValue { get; init; }
         public int LowStockCount { get; init; }
         public int OutOfStockCount { get; init; }
+        /// <summary>Short, role-filtered summary of what the ERP offers this role and how its workflows fit together.</summary>
+        public string RoleGuide { get; init; } = string.Empty;
 
         // Orders / revenue / customers / suppliers (Admin + Manager)
         public int TodayOrders { get; init; }
@@ -337,6 +340,7 @@ namespace SimpleERP.Services.Ai
                 LowStock = lowStock,
                 Categories = categories,
                 ActiveProductCount = activeProducts.Count,
+                TotalStockUnits = activeProducts.Sum(p => p.StockQuantity),
                 InventoryValue = activeProducts.Sum(p => p.Price * p.StockQuantity),
                 LowStockCount = lowStock.Count,
                 OutOfStockCount = activeProducts.Count(p => p.StockQuantity <= 0),
@@ -364,7 +368,8 @@ namespace SimpleERP.Services.Ai
                 ActivityLogCount = activityLogCount,
                 RecentActivity = recentActivity,
                 CompanyName = companyName,
-                Currency = currency
+                Currency = currency,
+                RoleGuide = BuildRoleGuide(role)
             };
 
             return snapshot with { PromptContext = BuildPromptContext(snapshot, activeProducts, lowStock) };
@@ -380,6 +385,27 @@ namespace SimpleERP.Services.Ai
                 "Employee can only view product catalog, stock levels and how-to guidance (including POS checkout). Employee CANNOT view order lists, revenue, reports, customer/supplier data, users/team data, activity logs or company settings."
         };
 
+        private static string BuildRoleGuide(string role) => role switch
+        {
+            "Admin" =>
+                "Allowed screens/actions: POS (create sales), Products (catalog, stock adjustments, pricing), " +
+                "Orders (history, statuses, totals), Customers, Suppliers, Reports (sales by date), " +
+                "Users (assign roles, activate/deactivate accounts), Activity Logs, Company Settings. " +
+                "Workflow: a POS sale validates stock, uses server-side prices and records order items while " +
+                "deducting stock inside one transaction; stock at or below its low-stock threshold is flagged for restocking.",
+            "Manager" =>
+                "Allowed screens/actions: POS (create sales), Products (catalog, stock adjustments, pricing), " +
+                "Orders (history, statuses, totals), Customers, Suppliers, Reports (sales by date). " +
+                "Users/roles management, activity logs and company settings are Admin-only. " +
+                "Workflow: a POS sale validates stock, uses server-side prices and deducts stock inside one transaction; " +
+                "stock at or below its low-stock threshold is flagged for restocking.",
+            _ =>
+                "Allowed screens/actions: Products (read-only catalog and stock levels) and POS (create sales). " +
+                "Orders list, revenue, reports, customers, suppliers, users/roles, activity logs and company settings " +
+                "are restricted to Admin/Manager accounts. Workflow: a POS sale validates stock, uses server-side prices " +
+                "and deducts stock automatically."
+        };
+
         private static string BuildPromptContext(
             ErpSnapshot snapshot,
             IReadOnlyList<ProductLine> activeProducts,
@@ -391,7 +417,9 @@ namespace SimpleERP.Services.Ai
             builder.AppendLine($"Current UTC time: {DateTime.UtcNow:yyyy-MM-dd HH:mm}");
             builder.AppendLine($"User role: {snapshot.Role}");
             builder.AppendLine($"Role access: {AccessSummary(snapshot.Role)}");
-            builder.AppendLine($"Active products: {snapshot.ActiveProductCount}");
+            builder.AppendLine($"Role guide: {snapshot.RoleGuide}");
+            builder.AppendLine($"Active products (distinct): {snapshot.ActiveProductCount}");
+            builder.AppendLine($"Total stock units (sum of quantities across active products): {snapshot.TotalStockUnits}");
             builder.AppendLine($"Inventory value: USD {snapshot.InventoryValue.ToString("0.00", inv)}");
             builder.AppendLine($"Products at or below low-stock threshold: {snapshot.LowStockCount}");
             builder.AppendLine($"Products out of stock: {snapshot.OutOfStockCount}");
