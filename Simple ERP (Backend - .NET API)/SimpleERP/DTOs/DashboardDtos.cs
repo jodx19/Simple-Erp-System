@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SimpleERP.DTOs
 {
     public class DailySaleDto
@@ -11,8 +13,17 @@ namespace SimpleERP.DTOs
         public int TotalProducts { get; set; }
         public decimal TotalStockValue { get; set; }
         public int OutOfStockCount { get; set; }
-        public decimal TodaySales { get; set; }
-        public int RecentOrdersCount { get; set; }
-        public System.Collections.Generic.List<DailySaleDto> SalesTrends { get; set; } = new();
+
+        // Order/revenue metrics are only populated for Admin and Manager. The fields
+        // are omitted from the JSON entirely for Employee accounts so the API never
+        // exposes figures the role is not allowed to read.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public decimal? TodaySales { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? RecentOrdersCount { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public System.Collections.Generic.List<DailySaleDto>? SalesTrends { get; set; }
     }
 }

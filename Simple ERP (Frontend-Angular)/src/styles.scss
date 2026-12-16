@@ -749,7 +749,7 @@ body {
 }
 
 /* Section mobile adjustments */
-section {
+.landing-container section {
   padding: 2.5rem 1rem;
 
   .section-header {
@@ -1129,7 +1129,7 @@ section {
     }
   }
 
-  section {
+  .landing-container section {
     padding: 3rem 1.5rem;
 
     .section-header {
@@ -1352,7 +1352,7 @@ section {
     }
   }
 
-  section {
+  .landing-container section {
     padding: 4rem 2rem;
 
     .section-header {
@@ -1583,7 +1583,7 @@ section {
     }
   }
 
-  section {
+  .landing-container section {
     padding: 6rem 2rem;
 
     .section-header {

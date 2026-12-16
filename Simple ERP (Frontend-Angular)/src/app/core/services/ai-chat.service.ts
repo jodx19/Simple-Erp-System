@@ -13,6 +13,8 @@ export interface AiChatResponse {
   usedFallback: boolean;
   provider: string;
   model: string;
+  /** "ai" | "database" | "role-guide" — where the grounding for this answer came from. */
+  answerSource?: string;
   notice?: string | null;
   suggestions: string[];
 }

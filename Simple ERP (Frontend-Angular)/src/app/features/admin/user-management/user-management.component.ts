@@ -56,7 +56,7 @@ export class UserManagementComponent implements OnInit {
     total: 0,
     active: 0,
     admins: 0,
-    pending: 3 // Mocked
+    suspended: 0
   };
 
   // Filters
@@ -94,6 +94,7 @@ export class UserManagementComponent implements OnInit {
     this.metrics.total = this.users.length;
     this.metrics.active = this.users.filter(u => u.isActive).length;
     this.metrics.admins = this.users.filter(u => u.role === 'Admin').length;
+    this.metrics.suspended = this.users.filter(u => !u.isActive).length;
   }
 
   applyFilters(): void {
@@ -162,9 +163,5 @@ export class UserManagementComponent implements OnInit {
         this.cdr.detectChanges();
       }
     });
-  }
-
-  inviteUser(): void {
-    this.snackBar.open('Invitation system initializing...', 'Close', { duration: 2000 });
   }
 }

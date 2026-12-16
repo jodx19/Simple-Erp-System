@@ -192,6 +192,10 @@ $glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 2
   @media (max-width: 1024px) {
     grid-template-columns: 1fr;
   }
+
+  &.single-chart {
+    grid-template-columns: 1fr;
+  }
 }
 
 .chart-card {

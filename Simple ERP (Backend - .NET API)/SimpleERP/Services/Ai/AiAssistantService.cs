@@ -58,7 +58,8 @@ namespace SimpleERP.Services.Ai
                     snapshot,
                     message,
                     "Answered from the built-in role guide so only documented steps are shown.",
-                    suggestions);
+                    suggestions,
+                    "role-guide");
             }
 
             if (!_provider.IsConfigured)
@@ -67,7 +68,8 @@ namespace SimpleERP.Services.Ai
                     snapshot,
                     message,
                     "Live AI is not configured on this deployment, so this answer was built directly from the ERP database.",
-                    suggestions);
+                    suggestions,
+                    "database");
             }
 
             var turns = NormalizeHistory(history);
@@ -88,6 +90,7 @@ namespace SimpleERP.Services.Ai
                     UsedFallback = false,
                     Provider = _provider.ProviderName,
                     Model = _provider.ModelName,
+                    AnswerSource = "ai",
                     Suggestions = suggestions
                 };
             }
@@ -97,7 +100,7 @@ namespace SimpleERP.Services.Ai
                 result.Failure,
                 result.StatusCode);
 
-            return Fallback(snapshot, message, NoticeFor(result.Failure), suggestions);
+            return Fallback(snapshot, message, NoticeFor(result.Failure), suggestions, "database");
         }
 
         private static string BuildSystemPrompt(ErpSnapshot snapshot)
@@ -190,7 +193,8 @@ namespace SimpleERP.Services.Ai
             ErpSnapshot snapshot,
             string message,
             string notice,
-            IReadOnlyList<string> suggestions)
+            IReadOnlyList<string> suggestions,
+            string answerSource = "database")
         {
             return new AiChatResponseDto
             {
@@ -198,6 +202,7 @@ namespace SimpleERP.Services.Ai
                 UsedFallback = true,
                 Provider = "local",
                 Model = "rule-based",
+                AnswerSource = answerSource,
                 Notice = notice,
                 Suggestions = suggestions
             };

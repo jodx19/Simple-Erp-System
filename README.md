@@ -171,7 +171,7 @@ Simple-Erp-System/
 │   │   ├── Data/           ApplicationDbContext
 │   │   ├── Migrations/     EF Core migrations
 │   │   ├── Program.cs      DI, Identity, JWT, CORS, SignalR, Swagger, health checks, pipeline
-│   │   └── DbInitializer.cs  Seeds roles and a default admin user
+│   │   └── DbInitializer.cs  Seeds roles, optional demo accounts and opt-in demo catalogue
 │   └── SimpleERP.Tests/    xUnit tests: OrderServiceTests, RoleAccessTests, AiAssistantServiceTests, TestInfrastructure
 ├── Simple ERP (Frontend-Angular)/
 │   ├── src/app/core/       API client (erp.api.ts), guards, interceptors, services (Auth, OrderRealtime, AiChat, Product, Settings, Loading, ...)
@@ -260,6 +260,7 @@ The backend reads its settings from `appsettings.json` or environment variables.
 | `Jwt:Secret` (or legacy `Jwt:Key`) | `Jwt__Secret` | JWT signing key |
 | `Jwt:Issuer` / `Jwt:Audience` | `Jwt__Issuer`, `Jwt__Audience` | JWT validation issuer and audience |
 | `Seed:Enable` | `Seed__Enable` | Enables demo account seeding in non-development environments |
+| `Seed:DemoData` | `Seed__DemoData` | Also seeds the sample categories, suppliers, customers, products and historical orders (requires `Seed:Enable`) |
 | `Database:ApplyMigrations` | `Database__ApplyMigrations` | Runs migrations at startup when enabled |
 | `Swagger:Enable` | `Swagger__Enable` | Exposes Swagger outside Development |
 | `Cors:AllowedOrigins` | `Cors__AllowedOrigins__0` | Allowed Angular origins |
@@ -271,6 +272,8 @@ The backend reads its settings from `appsettings.json` or environment variables.
 | `Ai:MaxTokens` | `Ai__MaxTokens` | Completion token limit |
 
 On first start `DbInitializer` creates the three roles and, when seeding is enabled, the demo accounts. Change seeded passwords right after your first login and do not expose a public instance with default credentials.
+
+Demo catalogue data is opt-in and idempotent: set `Seed__Enable=true` together with `Seed__DemoData=true` to add sample categories, suppliers, customers, products and a week of historical orders. Each record is matched on a stable key (category name, supplier/customer email, product SKU, order marker), so repeated startups never duplicate or overwrite existing rows. Leave `Seed__DemoData` off in production.
 
 ## License
 

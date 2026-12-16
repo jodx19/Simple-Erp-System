@@ -24,8 +24,9 @@
     <button mat-flat-button color="primary" (click)="loadData()">Reconnect Hub</button>
   </div>
   } @else {
-  <!-- Top Row: 4 KPI Cards -->
+  <!-- Top Row: KPI Cards (revenue/orders are Admin/Manager-only) -->
   <section class="kpi-grid">
+    @if (canViewOperations) {
     <div class="kpi-card sales">
       <div class="icon-box"><mat-icon>payments</mat-icon></div>
       <div class="kpi-data">
@@ -33,6 +34,7 @@
         <span class="value">{{ stats?.todaySales | currency:'USD' }}</span>
       </div>
     </div>
+    }
 
     <div class="kpi-card inventory">
       <div class="icon-box"><mat-icon>inventory_2</mat-icon></div>
@@ -42,6 +44,7 @@
       </div>
     </div>
 
+    @if (canViewOperations) {
     <div class="kpi-card orders">
       <div class="icon-box"><mat-icon>shopping_cart</mat-icon></div>
       <div class="kpi-data">
@@ -49,6 +52,7 @@
         <span class="value">{{ stats?.recentOrdersCount }}</span>
       </div>
     </div>
+    }
 
     <div class="kpi-card alerts" [class.pulse-critical]="(stats?.outOfStockCount || 0) > 5">
       <div class="icon-box"><mat-icon>report_problem</mat-icon></div>
@@ -59,8 +63,9 @@
     </div>
   </section>
 
-  <!-- Middle Row: 65/35 Charts -->
-  <section class="charts-grid">
+  <!-- Middle Row: charts (revenue chart is Admin/Manager-only) -->
+  <section class="charts-grid" [class.single-chart]="!canViewOperations">
+    @if (canViewOperations) {
     <div class="chart-card">
       <div class="chart-header">
         <div class="title-group">
@@ -74,6 +79,7 @@
         </canvas>
       </div>
     </div>
+    }
 
     <div class="chart-card">
       <div class="chart-header">

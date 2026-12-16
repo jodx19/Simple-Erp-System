@@ -1,5 +1,5 @@
 import { Injectable, NgZone, OnDestroy, inject } from '@angular/core';
-import { HubConnection, HubConnectionBuilder } from '@microsoft/signalr';
+import { HubConnection, HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
 import { BehaviorSubject, Observable, Subject, Subscription } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { Order } from '../api/erp.api';
@@ -63,7 +63,9 @@ export class OrderRealtimeService implements OnDestroy {
           this.hub = undefined;
         }
         this.connectedSubject.next(false);
-        console.error('Order realtime connection failed', error);
+        // Never log the SignalR error object: its message can include the hub URL
+        // with the ?access_token= JWT query string. Keep the console clean in prod.
+        console.error('Order realtime connection failed');
       });
   }
 
@@ -87,6 +89,10 @@ export class OrderRealtimeService implements OnDestroy {
 
   protected createHubConnection(accessTokenFactory: () => string): HubConnection {
     return new HubConnectionBuilder()
+      // The default Information level logs the full WebSocket URL, including the
+      // JWT supplied through ?access_token=. Warning/Error keeps tokens out of the
+      // browser console while still surfacing real failures.
+      .configureLogging(environment.production ? LogLevel.Error : LogLevel.Warning)
       .withUrl(`${environment.apiUrl}/hubs/orders`, { accessTokenFactory })
       .withAutomaticReconnect()
       .build();

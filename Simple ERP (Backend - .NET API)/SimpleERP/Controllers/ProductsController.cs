@@ -22,12 +22,15 @@ namespace SimpleERP.Controllers
         [HttpGet("stats")]
         public async Task<ActionResult<DashboardStatsDto>> GetStats()
         {
-            // Mock data as requested
+            // Real, active-only inventory aggregates. Definitions match
+            // DashboardController and the AI snapshot: archived products never count.
+            var activeProducts = _context.Products.Where(p => p.IsActive);
+
             var stats = new DashboardStatsDto
             {
-                TotalProducts = 50,
-                TotalStockValue = 12500.50m,
-                OutOfStockCount = 5
+                TotalProducts = await activeProducts.CountAsync(),
+                TotalStockValue = await activeProducts.SumAsync(p => p.Price * p.StockQuantity),
+                OutOfStockCount = await activeProducts.CountAsync(p => p.StockQuantity <= p.LowStockThreshold)
             };
             return Ok(stats);
         }

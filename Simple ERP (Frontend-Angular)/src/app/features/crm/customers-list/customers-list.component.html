@@ -3,18 +3,20 @@
   <div class="page-header">
     <div>
       <h1>Customer Relationship (CRM)</h1>
-      <p class="text-muted">Manage customer accounts, balances, loyalty, and engagement</p>
+      <p class="text-muted">Manage customer accounts, loyalty, and engagement</p>
     </div>
     <div class="header-actions">
-      <button mat-stroked-button>
+      <button mat-stroked-button (click)="loadCustomers()" [disabled]="isLoading">
         <mat-icon>refresh</mat-icon>
         Refresh
       </button>
-      <button mat-stroked-button>
+      <button mat-stroked-button (click)="exportCsv()" [disabled]="filteredCustomers.length === 0"
+        matTooltip="Download the visible customers as CSV">
         <mat-icon>download</mat-icon>
         Export
       </button>
-      <button mat-flat-button color="primary">
+      <button mat-flat-button color="primary" disabled
+        matTooltip="Customer registration is managed by the API; the create form is not available in this build">
         <mat-icon>person_add</mat-icon>
         Register Customer
       </button>
@@ -31,19 +33,18 @@
         <h4 class="kpi-title">Active Customers</h4>
         <div class="kpi-value">{{ activeCustomers | number }}<span class="kpi-sub"> / {{ totalCustomers | number
             }}</span></div>
-        <div class="kpi-trend positive"><mat-icon>trending_up</mat-icon> {{ newCustomersThisMonth }} new this month
-        </div>
+        <div class="kpi-trend neutral"><mat-icon>toggle_on</mat-icon> {{ inactiveCustomers }} inactive</div>
       </div>
     </mat-card>
 
     <mat-card class="kpi-card glass-card">
       <div class="kpi-icon-wrapper revenue">
-        <mat-icon>account_balance_wallet</mat-icon>
+        <mat-icon>fiber_new</mat-icon>
       </div>
       <div class="kpi-content">
-        <h4 class="kpi-title">Outstanding Balance</h4>
-        <div class="kpi-value">{{ outstandingBalance | currency }}</div>
-        <div class="kpi-trend warning"><mat-icon>warning</mat-icon> {{ atRiskCustomersCount }} accounts at risk</div>
+        <h4 class="kpi-title">New This Month</h4>
+        <div class="kpi-value">{{ newCustomersThisMonth | number }}</div>
+        <div class="kpi-trend neutral"><mat-icon>calendar_month</mat-icon> Registered this calendar month</div>
       </div>
     </mat-card>
 
@@ -54,7 +55,7 @@
       <div class="kpi-content">
         <h4 class="kpi-title">VIP Customers</h4>
         <div class="kpi-value">{{ vipCustomersCount | number }}</div>
-        <div class="kpi-trend neutral"><mat-icon>star_border</mat-icon> High tier loyalty</div>
+        <div class="kpi-trend neutral"><mat-icon>star_border</mat-icon> 5,000+ loyalty points</div>
       </div>
     </mat-card>
   </div>
@@ -73,31 +74,31 @@
 
     <mat-card class="chart-card glass-card">
       <div class="chart-header">
-        <h3>Balances by Segment</h3>
-        <p>Outstanding totals mapped to customer type</p>
-      </div>
-      <div class="chart-container bar-chart">
-        <canvas baseChart [data]="balanceChartData" [options]="balanceChartOptions" [type]="'bar'"></canvas>
-      </div>
-    </mat-card>
-
-    <mat-card class="chart-card glass-card">
-      <div class="chart-header">
-        <h3>Payment Distribution</h3>
-        <p>Volume of preferred payment methods</p>
-      </div>
-      <div class="chart-container doughnut-chart">
-        <canvas baseChart [data]="paymentChartData" [options]="paymentChartOptions" [type]="'doughnut'"></canvas>
-      </div>
-    </mat-card>
-
-    <mat-card class="chart-card glass-card">
-      <div class="chart-header">
         <h3>Loyalty Tiers</h3>
         <p>Customer distribution across reward levels</p>
       </div>
+      <div class="chart-container doughnut-chart">
+        <canvas baseChart [data]="tierChartData" [options]="tierChartOptions" [type]="'doughnut'"></canvas>
+      </div>
+    </mat-card>
+
+    <mat-card class="chart-card glass-card">
+      <div class="chart-header">
+        <h3>Top Customers</h3>
+        <p>Highest loyalty point balances</p>
+      </div>
       <div class="chart-container bar-chart">
-        <canvas baseChart [data]="loyaltyChartData" [options]="loyaltyChartOptions" [type]="'bar'"></canvas>
+        <canvas baseChart [data]="topCustomersChartData" [options]="topCustomersChartOptions" [type]="'bar'"></canvas>
+      </div>
+    </mat-card>
+
+    <mat-card class="chart-card glass-card">
+      <div class="chart-header">
+        <h3>Account Status</h3>
+        <p>Active versus inactive customer accounts</p>
+      </div>
+      <div class="chart-container doughnut-chart">
+        <canvas baseChart [data]="activityChartData" [options]="activityChartOptions" [type]="'doughnut'"></canvas>
       </div>
     </mat-card>
   </div>
@@ -116,7 +117,6 @@
         <mat-option value="all">All Statuses</mat-option>
         <mat-option value="active">Active</mat-option>
         <mat-option value="inactive">Inactive</mat-option>
-        <mat-option value="overdue">Overdue</mat-option>
       </mat-select>
     </mat-form-field>
 
@@ -141,6 +141,12 @@
           <mat-spinner diameter="40"></mat-spinner>
           <p>Retrieving client database...</p>
         </div>
+        } @else if (hasError) {
+        <div class="error-state">
+          <mat-icon>wifi_off</mat-icon>
+          <h3>Customers could not be loaded</h3>
+          <button mat-stroked-button (click)="loadCustomers()">Retry</button>
+        </div>
         } @else {
         <div class="table-scroll-container">
           <table mat-table [dataSource]="filteredCustomers" class="crm-table">
@@ -159,15 +165,8 @@
             <ng-container matColumnDef="contact">
               <th mat-header-cell *matHeaderCellDef> Contact </th>
               <td mat-cell *matCellDef="let c" class="contact-cell">
-                <span class="email"><mat-icon>email</mat-icon> {{ c.email }}</span>
+                <span class="email"><mat-icon>email</mat-icon> {{ c.email || 'No email' }}</span>
                 <span class="phone"><mat-icon>phone</mat-icon> {{ c.phone || 'N/A' }}</span>
-              </td>
-            </ng-container>
-
-            <ng-container matColumnDef="segment">
-              <th mat-header-cell *matHeaderCellDef> Segment </th>
-              <td mat-cell *matCellDef="let c">
-                <span class="segment-text">{{ getMockSegment(c) }}</span>
               </td>
             </ng-container>
 
@@ -177,18 +176,14 @@
                 <span class="loyalty-badge" [ngClass]="getLoyaltyTier(c.loyaltyPoints).class">
                   {{ getLoyaltyTier(c.loyaltyPoints).label }}
                 </span>
+                <div class="points">{{ c.loyaltyPoints || 0 | number }} pts</div>
               </td>
             </ng-container>
 
-            <ng-container matColumnDef="financials">
-              <th mat-header-cell *matHeaderCellDef> Financials </th>
-              <td mat-cell *matCellDef="let c" class="financial-cell">
-                @if (c.balance > 0) {
-                <div class="balance negative">Owes {{ c.balance | currency }}</div>
-                } @else {
-                <div class="balance positive">Clear</div>
-                }
-                <div class="spent">Spent $2,500</div>
+            <ng-container matColumnDef="joined">
+              <th mat-header-cell *matHeaderCellDef> Joined </th>
+              <td mat-cell *matCellDef="let c" class="joined-cell">
+                {{ c.createdAt ? (c.createdAt | date:'mediumDate') : 'Unknown' }}
               </td>
             </ng-container>
 
@@ -196,8 +191,8 @@
               <th mat-header-cell *matHeaderCellDef> Status </th>
               <td mat-cell *matCellDef="let c">
                 <div class="status-pill-container">
-                  <span class="status-pill" [ngClass]="getMockStatus(c).class">
-                    {{ getMockStatus(c).label }}
+                  <span class="status-pill" [ngClass]="getStatus(c).class">
+                    {{ getStatus(c).label }}
                   </span>
                 </div>
               </td>
@@ -207,13 +202,16 @@
               <th mat-header-cell *matHeaderCellDef> Actions </th>
               <td mat-cell *matCellDef="let c" class="actions-cell">
                 <div class="action-circles">
-                  <button mat-icon-button class="circle-btn view" matTooltip="View Profile" (click)="drawer.toggle()">
+                  <button mat-icon-button class="circle-btn view" matTooltip="View Profile"
+                    (click)="viewProfile(c); $event.stopPropagation()">
                     <mat-icon>visibility</mat-icon>
                   </button>
-                  <button mat-icon-button class="circle-btn edit" matTooltip="Edit Customer">
+                  <button mat-icon-button class="circle-btn edit" disabled
+                    matTooltip="Editing customers is not available in this build">
                     <mat-icon>edit</mat-icon>
                   </button>
-                  <button mat-icon-button class="circle-btn create" matTooltip="Create Order">
+                  <button mat-icon-button class="circle-btn create" routerLink="/pos"
+                    matTooltip="Create an order for this customer in POS" (click)="$event.stopPropagation()">
                     <mat-icon>shopping_cart</mat-icon>
                   </button>
                 </div>
@@ -221,26 +219,79 @@
             </ng-container>
 
             <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="crm-row"></tr>
+            <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="crm-row"
+              (click)="viewProfile(row)"></tr>
+
+            <tr class="mat-row no-data-row" *matNoDataRow>
+              <td class="mat-cell" [attr.colspan]="displayedColumns.length">
+                <div class="empty-state">
+                  <mat-icon>person_search</mat-icon>
+                  <p>No customers match your filters</p>
+                </div>
+              </td>
+            </tr>
           </table>
         </div>
         }
       </div>
     </mat-drawer-content>
 
-    <mat-drawer #drawer position="end" mode="over" class="side-drawer">
+    <mat-drawer #drawer position="end" mode="over" class="side-drawer" [opened]="!!selectedCustomer"
+      (closed)="closeProfile()">
+      @if (selectedCustomer) {
       <div class="drawer-content">
         <div class="drawer-header">
           <h3>Customer Profile</h3>
-          <button mat-icon-button (click)="drawer.close()"><mat-icon>close</mat-icon></button>
+          <button mat-icon-button (click)="closeProfile()"><mat-icon>close</mat-icon></button>
         </div>
 
         <mat-card class="summary-card">
-          <h4>Selected Profile</h4>
-          <div class="balance-total">$1200 Outstanding</div>
+          <div class="avatar-circle large">{{ getInitials(selectedCustomer.name) }}</div>
+          <h4>{{ selectedCustomer.name }}</h4>
+          <span class="status-pill" [ngClass]="getStatus(selectedCustomer).class">
+            {{ getStatus(selectedCustomer).label }}
+          </span>
         </mat-card>
 
+        <div class="detail-section">
+          <div class="info-row">
+            <span class="label">Customer ID</span>
+            <span class="value">#CUS-{{ (selectedCustomer.id || 0) | number:'3.0' }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Email</span>
+            <span class="value">{{ selectedCustomer.email || 'Not provided' }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Phone</span>
+            <span class="value">{{ selectedCustomer.phone || 'Not provided' }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Address</span>
+            <span class="value">{{ selectedCustomer.address || 'Not provided' }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Joined</span>
+            <span class="value">{{ selectedCustomer.createdAt ? (selectedCustomer.createdAt | date:'mediumDate') :
+              'Unknown' }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Loyalty</span>
+            <span class="value">
+              {{ getLoyaltyTier(selectedCustomer.loyaltyPoints).label }} —
+              {{ selectedCustomer.loyaltyPoints || 0 | number }} pts
+            </span>
+          </div>
+        </div>
+
+        <div class="drawer-actions">
+          <a mat-flat-button color="primary" class="full-width" routerLink="/pos">
+            <mat-icon>shopping_cart</mat-icon>
+            Create Order in POS
+          </a>
+        </div>
       </div>
+      }
     </mat-drawer>
   </mat-drawer-container>
 </div>

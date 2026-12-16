@@ -5,7 +5,8 @@
       <p>Securely manage enterprise users, roles, and administrative permissions.</p>
     </div>
     <div class="header-actions">
-      <button mat-flat-button color="primary" class="invite-btn" (click)="inviteUser()">
+      <button mat-flat-button color="primary" class="invite-btn" disabled
+        matTooltip="No invitation API exists. New members register first, then an Admin assigns their role here.">
         <mat-icon>person_add</mat-icon>
         Invite Team Member
       </button>
@@ -49,11 +50,11 @@
 
     <mat-card class="metric-card">
       <div class="metric-icon pending">
-        <mat-icon>outgoing_mail</mat-icon>
+        <mat-icon>person_off</mat-icon>
       </div>
       <div class="metric-data">
-        <span class="label">Pending Invites</span>
-        <span class="value">{{ metrics.pending }}</span>
+        <span class="label">Suspended Accounts</span>
+        <span class="value">{{ metrics.suspended }}</span>
       </div>
     </mat-card>
   </div>

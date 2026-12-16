@@ -43,9 +43,14 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private realtime = inject(OrderRealtimeService);
   private realtimeSub?: Subscription;
 
-  // Orders listing and sales reporting are Admin/Manager-only on the API.
+  // Orders listing, revenue and sales reporting are Admin/Manager-only on the API.
   get canViewOrders(): boolean {
     return this.auth.isInRole(['Admin', 'Manager']);
+  }
+
+  /** Revenue/order KPIs are only rendered for roles the Dashboard API populates them for. */
+  get canViewOperations(): boolean {
+    return this.canViewOrders;
   }
 
   isLoading = true;
@@ -148,14 +153,15 @@ export class DashboardComponent implements OnInit, OnDestroy {
           datasets: [{ ...this.stockChartData.datasets[0], data: [activeCount, inactiveCount] }]
         };
 
-        // Sales Trends Chart
+        // Sales Trends Chart. With no orders we still render the last 7 days but with
+        // real zero values instead of invented demo numbers.
         const trends = stats?.salesTrends || [];
-        const labels = trends.length 
+        const labels = trends.length
           ? trends.map(t => new Date(t.date!).toLocaleDateString(undefined, { weekday: 'short' }))
-          : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-        const data = trends.length 
+          : this.lastSevenDayLabels();
+        const data = trends.length
           ? trends.map(t => t.amount || 0)
-          : [120, 450, 300, 700, 500, 900, 650];
+          : labels.map(() => 0);
 
         this.salesChartData = {
           ...this.salesChartData,
@@ -173,6 +179,14 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.isLoading = false;
         this.cdr.detectChanges();
       }
+    });
+  }
+
+  private lastSevenDayLabels(): string[] {
+    return Array.from({ length: 7 }, (_, index) => {
+      const day = new Date();
+      day.setDate(day.getDate() - (6 - index));
+      return day.toLocaleDateString(undefined, { weekday: 'short' });
     });
   }
 

@@ -68,8 +68,9 @@ export class ProductsListComponent implements OnInit, AfterViewInit {
   allProducts: Product[] = [];
   isLoading = false;
 
-  // KPIs
+  // KPIs (active inventory definition, matching Dashboard and the AI snapshot)
   totalProducts = 0;
+  totalProductsIncludingArchived = 0;
   inventoryValue = 0;
   lowStockCount = 0;
   outOfStockCount = 0;
@@ -116,13 +117,13 @@ export class ProductsListComponent implements OnInit, AfterViewInit {
     }
   };
 
-  // Line Chart: Inventory Movement Mock
+  // Line Chart: Stock on hand vs reorder threshold (real product data)
   public lineChartType: ChartType = 'line';
   public lineChartData: ChartConfiguration<'line'>['data'] = {
-    labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    labels: [],
     datasets: [
-      { data: [65, 59, 80, 81, 56, 55, 40], label: 'Stock In', borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', fill: true, tension: 0.4 },
-      { data: [28, 48, 40, 19, 86, 27, 90], label: 'Stock Out', borderColor: '#f43f5e', backgroundColor: 'rgba(244, 63, 94, 0.1)', fill: true, tension: 0.4 }
+      { data: [], label: 'Stock On Hand', borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', fill: true, tension: 0.4 },
+      { data: [], label: 'Reorder Threshold', borderColor: '#f43f5e', backgroundColor: 'rgba(244, 63, 94, 0.1)', fill: false, tension: 0.4 }
     ]
   };
   public lineChartOptions: any = {
@@ -300,13 +301,6 @@ export class ProductsListComponent implements OnInit, AfterViewInit {
     });
   }
 
-  handleMockAction(actionName: string, productName: string | undefined): void {
-    this.snackBar.open(`${actionName} initiated for ${productName || 'product'}`, 'Close', {
-      duration: 3000,
-      panelClass: 'info-snackbar',
-    });
-  }
-
   private refreshTable(): void {
     this.isLoading = true;
     this.cdr.detectChanges();
@@ -330,10 +324,16 @@ export class ProductsListComponent implements OnInit, AfterViewInit {
   }
 
   private calculateMetrics(products: Product[]): void {
-    this.totalProducts = products.length;
-    this.inventoryValue = products.reduce((sum, p) => sum + ((p.price || 0) * (p.stockQuantity || 0)), 0);
-    this.outOfStockCount = products.filter(p => !p.stockQuantity).length;
-    this.lowStockCount = products.filter(p => this.isLowStock(p)).length;
+    // Archived products stay in the table for the status filter/activate actions,
+    // but stock totals and alerts only cover active catalogue items everywhere
+    // (Dashboard, Products and the AI snapshot use this same definition).
+    const activeProducts = products.filter(p => p.isActive !== false);
+
+    this.totalProductsIncludingArchived = products.length;
+    this.totalProducts = activeProducts.length;
+    this.inventoryValue = activeProducts.reduce((sum, p) => sum + ((p.price || 0) * (p.stockQuantity || 0)), 0);
+    this.outOfStockCount = activeProducts.filter(p => (p.stockQuantity ?? 0) <= 0).length;
+    this.lowStockCount = activeProducts.filter(p => this.isLowStock(p)).length;
   }
 
   private extractCategories(products: Product[]): void {
@@ -342,9 +342,11 @@ export class ProductsListComponent implements OnInit, AfterViewInit {
   }
 
   private generateChartData(products: Product[]): void {
+    const activeProducts = products.filter(p => p.isActive !== false);
+
     // 1. Bar Chart: Value by Category
     const valueByCategory: Record<string, number> = {};
-    products.forEach(p => {
+    activeProducts.forEach(p => {
       const cat = p.category?.name || 'Uncategorized';
       valueByCategory[cat] = (valueByCategory[cat] || 0) + ((p.price || 0) * (p.stockQuantity || 0));
     });
@@ -361,20 +363,41 @@ export class ProductsListComponent implements OnInit, AfterViewInit {
 
     // 2. Doughnut Chart: Low Stock by Category
     const lowStockByCategory: Record<string, number> = {};
-    const lowStockProducts = products.filter(p => this.isLowStock(p));
+    const lowStockProducts = activeProducts.filter(p => this.isLowStock(p));
     lowStockProducts.forEach(p => {
       const cat = p.category?.name || 'Uncategorized';
       lowStockByCategory[cat] = (lowStockByCategory[cat] || 0) + 1;
     });
 
     this.doughnutChartData = {
-      labels: Object.keys(lowStockByCategory).length ? Object.keys(lowStockByCategory) : ['No Low Stock'],
+      labels: Object.keys(lowStockByCategory),
       datasets: [{
-        data: Object.keys(lowStockByCategory).length ? Object.values(lowStockByCategory) : [1],
-        backgroundColor: Object.keys(lowStockByCategory).length ? ['#f59e0b', '#ef4444', '#3b82f6', '#10b981', '#8b5cf6'] : ['#334155'],
+        data: Object.values(lowStockByCategory),
+        backgroundColor: ['#f59e0b', '#ef4444', '#3b82f6', '#10b981', '#8b5cf6'],
         borderWidth: 0,
         hoverOffset: 4
       }]
+    };
+
+    // 3. Line Chart: Stock on hand vs reorder threshold, for the products that
+    // hold the most stock (real values only — no simulated movement history).
+    const stockLevels = [...activeProducts]
+      .sort((a, b) => (b.stockQuantity || 0) - (a.stockQuantity || 0))
+      .slice(0, 8);
+
+    this.lineChartData = {
+      ...this.lineChartData,
+      labels: stockLevels.map(p => p.name || p.sku || 'Product'),
+      datasets: [
+        {
+          ...this.lineChartData.datasets[0],
+          data: stockLevels.map(p => p.stockQuantity || 0)
+        },
+        {
+          ...this.lineChartData.datasets[1],
+          data: stockLevels.map(p => p.lowStockThreshold ?? 5)
+        }
+      ]
     };
   }
 

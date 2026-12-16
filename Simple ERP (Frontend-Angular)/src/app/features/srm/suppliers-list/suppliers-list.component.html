@@ -6,13 +6,15 @@
       <p class="subtitle">Manage supplier relationships, delivery performance, and procurement efficiency</p>
     </div>
     <div class="header-actions">
-      <button mat-stroked-button color="primary">
+      <button mat-stroked-button color="primary" (click)="loadSuppliers()" [disabled]="isLoading">
         <mat-icon>refresh</mat-icon> Refresh
       </button>
-      <button mat-stroked-button color="primary">
+      <button mat-stroked-button color="primary" (click)="exportCsv()" [disabled]="filteredSuppliers.length === 0"
+        matTooltip="Download the visible suppliers as CSV">
         <mat-icon>download</mat-icon> Export
       </button>
-      <button mat-flat-button color="primary">
+      <button mat-flat-button color="primary" disabled
+        matTooltip="Supplier creation is handled by the API; the add form is not available in this build">
         <mat-icon>add_business</mat-icon> Add Supplier
       </button>
     </div>
@@ -35,10 +37,11 @@
       </div>
     </div>
     <div class="glass-card kpi-card">
-      <div class="kpi-icon pending-icon"><mat-icon>pending_actions</mat-icon></div>
+      <div class="kpi-icon alert-icon"><mat-icon>account_balance_wallet</mat-icon></div>
       <div class="kpi-data">
-        <div class="kpi-label">Pending Deliveries</div>
-        <div class="kpi-value">{{ pendingDeliveries }} <span class="trend warn">Shipments</span></div>
+        <div class="kpi-label">Outstanding Debt</div>
+        <div class="kpi-value">{{ outstandingDebt | currency }} <span class="trend negative">{{ suppliersWithDebt }} with
+            debt</span></div>
       </div>
     </div>
     <div class="glass-card kpi-card">
@@ -51,22 +54,15 @@
     <div class="glass-card kpi-card">
       <div class="kpi-icon star-icon"><mat-icon>stars</mat-icon></div>
       <div class="kpi-data">
-        <div class="kpi-label">Top Performer</div>
+        <div class="kpi-label">Fastest Supplier</div>
         <div class="kpi-value text-ellipsis" [matTooltip]="topSupplierName">{{ topSupplierName }}</div>
       </div>
     </div>
     <div class="glass-card kpi-card">
-      <div class="kpi-icon alert-icon"><mat-icon>warning</mat-icon></div>
+      <div class="kpi-icon pending-icon"><mat-icon>warning</mat-icon></div>
       <div class="kpi-data">
-        <div class="kpi-label">Attention Needed</div>
-        <div class="kpi-value">{{ attentionRequired }} <span class="trend negative">Delayed</span></div>
-      </div>
-    </div>
-    <div class="glass-card kpi-card">
-      <div class="kpi-icon order-icon"><mat-icon>shopping_cart_checkout</mat-icon></div>
-      <div class="kpi-data">
-        <div class="kpi-label">Open POs</div>
-        <div class="kpi-value">{{ openPurchaseOrders }} <span class="trend neutral">Orders</span></div>
+        <div class="kpi-label">Suppliers With Debt</div>
+        <div class="kpi-value">{{ suppliersWithDebt }} <span class="trend warn">accounts</span></div>
       </div>
     </div>
     <div class="glass-card kpi-card">
@@ -82,11 +78,11 @@
   <div class="srm-charts-grid">
     <div class="glass-card chart-card">
       <div class="chart-header">
-        <h3>Performance Trend</h3>
-        <span class="chart-subtitle">On-time delivery % (6 weeks)</span>
+        <h3>Supplier Ratings</h3>
+        <span class="chart-subtitle">Stored rating per supplier (out of 5)</span>
       </div>
       <div class="chart-container">
-        <canvas baseChart [data]="performanceChartData" [options]="performanceChartOptions" [type]="'line'"></canvas>
+        <canvas baseChart [data]="ratingsChartData" [options]="ratingsChartOptions" [type]="'bar'"></canvas>
       </div>
     </div>
 
@@ -113,7 +109,7 @@
     <div class="glass-card chart-card">
       <div class="chart-header">
         <h3>Status Breakdown</h3>
-        <span class="chart-subtitle">Supplier operational health</span>
+        <span class="chart-subtitle">Active versus inactive supplier accounts</span>
       </div>
       <div class="chart-container">
         <canvas baseChart [data]="statusChartData" [options]="statusChartOptions" [type]="'doughnut'"></canvas>
@@ -133,11 +129,9 @@
       <mat-label>Specialization</mat-label>
       <mat-select [(ngModel)]="categoryFilter" (ngModelChange)="applyFilters()">
         <mat-option value="All">All Categories</mat-option>
-        <mat-option value="Electronics">Electronics</mat-option>
-        <mat-option value="Furniture">Furniture</mat-option>
-        <mat-option value="Clothing">Clothing</mat-option>
-        <mat-option value="Food">Food & Grocery</mat-option>
-        <mat-option value="General">General</mat-option>
+        @for (cat of availableCategories; track cat) {
+        <mat-option [value]="cat">{{ cat }}</mat-option>
+        }
       </mat-select>
     </mat-form-field>
 
@@ -146,8 +140,6 @@
       <mat-select [(ngModel)]="statusFilter" (ngModelChange)="applyFilters()">
         <mat-option value="All">All Statuses</mat-option>
         <mat-option value="active">Active</mat-option>
-        <mat-option value="delayed">Delayed</mat-option>
-        <mat-option value="high risk">High Risk</mat-option>
         <mat-option value="inactive">Inactive</mat-option>
       </mat-select>
     </mat-form-field>
@@ -156,7 +148,8 @@
   <!-- Main Drawer Container -->
   <mat-drawer-container class="srm-drawer-container" autosize>
     <!-- Side Drawer -->
-    <mat-drawer #drawer position="end" mode="over" class="side-drawer">
+    <mat-drawer position="end" mode="over" class="side-drawer" [opened]="!!selectedSupplier"
+      (closed)="closeProfile()">
       @if (selectedSupplier) {
       <div class="drawer-header">
         <div class="drawer-title-area">
@@ -168,13 +161,13 @@
             </span>
           </div>
         </div>
-        <button mat-icon-button (click)="drawer.toggle()"><mat-icon>close</mat-icon></button>
+        <button mat-icon-button (click)="closeProfile()"><mat-icon>close</mat-icon></button>
       </div>
 
       <div class="drawer-content-scroll">
         <div class="drawer-section">
           <h3>Contact Information</h3>
-          <div class="detail-row"><mat-icon>person</mat-icon> {{ selectedSupplier.contactPerson }}</div>
+          <div class="detail-row"><mat-icon>person</mat-icon> {{ selectedSupplier.contactPerson || 'Unknown' }}</div>
           <div class="detail-row"><mat-icon>email</mat-icon> {{ selectedSupplier.email || 'N/A' }}</div>
           <div class="detail-row"><mat-icon>call</mat-icon> {{ selectedSupplier.phoneNumber || 'N/A' }}</div>
           <div class="detail-row"><mat-icon>location_on</mat-icon> {{ selectedSupplier.address || 'N/A' }}</div>
@@ -248,6 +241,12 @@
           <mat-spinner diameter="40" color="primary"></mat-spinner>
           <span>Loading supplier network...</span>
         </div>
+        } @else if (hasError) {
+        <div class="error-state">
+          <mat-icon>wifi_off</mat-icon>
+          <h3>Suppliers could not be loaded</h3>
+          <button mat-stroked-button (click)="loadSuppliers()">Retry</button>
+        </div>
         } @else {
         <div class="table-scroll">
           <table mat-table [dataSource]="filteredSuppliers" class="srm-table">
@@ -256,11 +255,11 @@
             <ng-container matColumnDef="supplier">
               <th mat-header-cell *matHeaderCellDef> Supplier </th>
               <td mat-cell *matCellDef="let s">
-                <div class="supplier-cell" (click)="openProfile(s, drawer)">
+                <div class="supplier-cell" (click)="viewProfile(s)">
                   <div class="supplier-avatar">{{ getInitials(s.name) }}</div>
                   <div class="supplier-info">
                     <span class="s-name">{{ s.name }}</span>
-                    <span class="s-id">#SUP-00{{ s.id }}</span>
+                    <span class="s-id">#SUP-{{ (s.id || 0) | number:'3.0' }}</span>
                   </div>
                 </div>
               </td>
@@ -296,8 +295,8 @@
                     <mat-icon>schedule</mat-icon>
                     <span [class.text-warn]="s.leadTimeDays > 5">{{ s.leadTimeDays || '-' }} Days</span>
                   </div>
-                  <div class="m-performance" [style.color]="getPerformanceIndicator(s).color">
-                    {{ getPerformanceIndicator(s).label }}
+                  <div class="m-performance" [ngClass]="getRatingClass(s.rating)">
+                    Rating {{ s.rating || 0 }}/5
                   </div>
                 </div>
               </td>
@@ -307,8 +306,8 @@
             <ng-container matColumnDef="status">
               <th mat-header-cell *matHeaderCellDef> Status </th>
               <td mat-cell *matCellDef="let s">
-                <div class="status-pill {{ getMockStatus(s).class }}">
-                  {{ getMockStatus(s).val }}
+                <div class="status-pill" [ngClass]="getStatus(s).class">
+                  {{ getStatus(s).label }}
                 </div>
               </td>
             </ng-container>
@@ -319,13 +318,15 @@
               <td mat-cell *matCellDef="let s" class="actions-col">
                 <div class="action-buttons">
                   <button mat-icon-button class="circle-btn view" matTooltip="View Profile"
-                    (click)="openProfile(s, drawer)">
+                    (click)="viewProfile(s); $event.stopPropagation()">
                     <mat-icon>visibility</mat-icon>
                   </button>
-                  <button mat-icon-button class="circle-btn order" matTooltip="Place Order" (click)="placeOrder(s)">
+                  <button mat-icon-button class="circle-btn order" disabled
+                    matTooltip="Purchase orders are not exposed by the API yet">
                     <mat-icon>shopping_cart</mat-icon>
                   </button>
-                  <button mat-icon-button class="circle-btn edit" matTooltip="Edit Supplier">
+                  <button mat-icon-button class="circle-btn edit" disabled
+                    matTooltip="Editing suppliers is not available in this build">
                     <mat-icon>edit</mat-icon>
                   </button>
                 </div>
@@ -333,7 +334,17 @@
             </ng-container>
 
             <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
-            <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="interactive-row"></tr>
+            <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="interactive-row"
+              (click)="viewProfile(row)"></tr>
+
+            <tr class="mat-row no-data-row" *matNoDataRow>
+              <td class="mat-cell" [attr.colspan]="displayedColumns.length">
+                <div class="empty-state">
+                  <mat-icon>local_shipping</mat-icon>
+                  <p>No suppliers match your filters</p>
+                </div>
+              </td>
+            </tr>
           </table>
         </div>
         }

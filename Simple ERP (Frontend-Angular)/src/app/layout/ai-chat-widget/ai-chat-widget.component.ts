@@ -14,6 +14,7 @@ import { AiChatResponse, AiChatService, AiChatTurn } from '../../core/services/a
 
 interface ChatMessage extends AiChatTurn {
   fallback?: boolean;
+  source?: string;
 }
 
 const STARTER_SUGGESTIONS = [
@@ -111,7 +112,12 @@ export class AiChatWidgetComponent {
   private applyResponse(response: AiChatResponse): void {
     this.messages.update((list) => [
       ...list,
-      { role: 'assistant', content: response.reply, fallback: response.usedFallback },
+      {
+        role: 'assistant',
+        content: response.reply,
+        fallback: response.usedFallback,
+        source: response.answerSource,
+      },
     ]);
 
     if (response.suggestions?.length) {

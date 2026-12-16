@@ -118,14 +118,19 @@ describe('OrderRealtimeService', () => {
     expect(fakeHub.stop).toHaveBeenCalledTimes(1);
   });
 
-  it('configures /hubs/orders with token auth and automatic reconnect', () => {
+  it('configures /hubs/orders with token auth, reduced logging and automatic reconnect', () => {
     createConnectionSpy.and.callThrough();
     const prototype = HubConnectionBuilder.prototype as any;
     const built = {} as HubConnection;
     let url = '';
     let options: any;
     let automaticReconnect = false;
+    let configuredLogLevel: any;
 
+    spyOn(prototype, 'configureLogging').and.callFake(function (this: any, level: any) {
+      configuredLogLevel = level;
+      return this;
+    });
     spyOn(prototype, 'withUrl').and.callFake(function (this: any, target: string, config: any) {
       url = target;
       options = config;
@@ -143,5 +148,8 @@ describe('OrderRealtimeService', () => {
     expect(url).toBe(`${environment.apiUrl}/hubs/orders`);
     expect(options.accessTokenFactory()).toBe('token-value');
     expect(automaticReconnect).toBeTrue();
+    // Information (2) would print the WebSocket URL (and ?access_token=JWT).
+    expect(configuredLogLevel).not.toBe(2);
+    expect(configuredLogLevel).toBeGreaterThan(2);
   });
 });

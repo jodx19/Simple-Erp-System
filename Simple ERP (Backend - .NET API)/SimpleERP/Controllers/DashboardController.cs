@@ -19,30 +19,42 @@ namespace SimpleERP.Controllers
         [HttpGet]
         public async Task<ActionResult<DashboardStatsDto>> GetStats()
         {
-            var totalProducts = await _db.Products.CountAsync(p => p.IsActive);
-            var totalStockValue = await _db.Products.SumAsync(p => p.Price * p.StockQuantity);
-            var outOfStock = await _db.Products.CountAsync(p => p.StockQuantity <= p.LowStockThreshold);
+            // Canonical inventory definition (shared with the AI snapshot and the
+            // Products screen): only active products count toward catalogue totals,
+            // stock valuation and stock alerts. Archived products are excluded.
+            var activeProducts = _db.Products.Where(p => p.IsActive);
 
-            var today = DateTime.UtcNow.Date;
-            var todaySales = await _db.Orders
-                .Where(o => o.OrderDate >= today)
-                .SumAsync(o => (decimal?)o.TotalAmount) ?? 0m;
-
-            var recentOrders = await _db.Orders
-                .CountAsync(o => o.OrderDate >= DateTime.UtcNow.AddDays(-7));
+            var totalProducts = await activeProducts.CountAsync();
+            var totalStockValue = await activeProducts.SumAsync(p => p.Price * p.StockQuantity);
+            var outOfStock = await activeProducts.CountAsync(p => p.StockQuantity <= p.LowStockThreshold);
 
             var stats = new DashboardStatsDto
             {
                 TotalProducts = totalProducts,
                 TotalStockValue = totalStockValue,
-                OutOfStockCount = outOfStock,
-                TodaySales = todaySales,
-                RecentOrdersCount = recentOrders
+                OutOfStockCount = outOfStock
             };
 
-            // Calculate weekly trends
-            var lastWeek = DateTime.UtcNow.Date.AddDays(-6);
-            var trends = await _db.Orders
+            // Revenue and order metrics are Admin/Manager-only. For any other role the
+            // fields stay null and are omitted from the payload (see DashboardStatsDto).
+            var canViewOperations = User.IsInRole("Admin") || User.IsInRole("Manager");
+            if (!canViewOperations)
+            {
+                return Ok(stats);
+            }
+
+            var today = DateTime.UtcNow.Date;
+            stats.TodaySales = await _db.Orders
+                .Where(o => o.OrderDate >= today)
+                .SumAsync(o => (decimal?)o.TotalAmount) ?? 0m;
+
+            // "Daily Orders" means orders placed today, not the last seven days.
+            stats.RecentOrdersCount = await _db.Orders
+                .CountAsync(o => o.OrderDate >= today);
+
+            // Weekly trend (last 7 calendar days including today).
+            var lastWeek = today.AddDays(-6);
+            stats.SalesTrends = await _db.Orders
                 .Where(o => o.OrderDate >= lastWeek)
                 .GroupBy(o => o.OrderDate.Date)
                 .Select(g => new DailySaleDto
@@ -52,8 +64,6 @@ namespace SimpleERP.Controllers
                 })
                 .OrderBy(t => t.Date)
                 .ToListAsync();
-
-            stats.SalesTrends = trends;
 
             return Ok(stats);
         }

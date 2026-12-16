@@ -26,7 +26,13 @@
       [class.from-assistant]="message.role === 'assistant'">
       <p [innerHTML]="formatReply(message.content)"></p>
       @if (message.fallback) {
-      <span class="ai-tag"><mat-icon inline>storage</mat-icon> database answer</span>
+      <span class="ai-tag">
+        @if (message.source === 'role-guide') {
+        <mat-icon inline>menu_book</mat-icon> role guide answer
+        } @else {
+        <mat-icon inline>storage</mat-icon> database answer
+        }
+      </span>
       }
     </div>
     }

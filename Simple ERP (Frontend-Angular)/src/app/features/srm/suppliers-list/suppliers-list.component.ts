@@ -9,10 +9,6 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDividerModule } from '@angular/material/divider';
-import { MatRippleModule } from '@angular/material/core';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { MatChipsModule } from '@angular/material/chips';
-import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
@@ -24,20 +20,16 @@ import { ErpApiClient, Supplier } from '../../../core/api/erp.api';
   selector: 'app-suppliers-list',
   standalone: true,
   imports: [
-    CommonModule, 
+    CommonModule,
     FormsModule,
-    MatTableModule, 
-    MatCardModule, 
-    MatButtonModule, 
-    MatIconModule, 
+    MatTableModule,
+    MatCardModule,
+    MatButtonModule,
+    MatIconModule,
     MatProgressSpinnerModule,
     MatSidenavModule,
     MatTooltipModule,
     MatDividerModule,
-    MatRippleModule,
-    MatSnackBarModule,
-    MatChipsModule,
-    MatProgressBarModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
@@ -50,69 +42,69 @@ import { ErpApiClient, Supplier } from '../../../core/api/erp.api';
 export class SuppliersListComponent implements OnInit {
   private api = inject(ErpApiClient);
   private cdr = inject(ChangeDetectorRef);
-  private snackBar = inject(MatSnackBar);
 
   allSuppliers: Supplier[] = [];
   filteredSuppliers: Supplier[] = [];
   isLoading = true;
-  
+  hasError = false;
+
   displayedColumns = [
-    'supplier', 
-    'contact', 
-    'category', 
-    'metrics', 
-    'status', 
+    'supplier',
+    'contact',
+    'category',
+    'metrics',
+    'status',
     'actions'
   ];
-  
+
   selectedSupplier: Supplier | null = null;
-  
+
   // Filters
   searchTerm = '';
   categoryFilter = 'All';
   statusFilter = 'All';
+  availableCategories: string[] = [];
 
-  // --- KPI Metrics ---
+  // --- KPI Metrics (all derived from the suppliers API) ---
   totalSuppliers = 0;
   activeSuppliers = 0;
-  pendingDeliveries = 0;
+  inactiveSuppliers = 0;
   averageLeadTime = 0;
   topSupplierName = 'N/A';
-  attentionRequired = 0;
-  openPurchaseOrders = 0;
+  outstandingDebt = 0;
+  suppliersWithDebt = 0;
   categoriesCovered = 0;
+
+  private readonly chartPalette = ['#ff6600', '#2196f3', '#9c27b0', '#e91e63', '#607d8b', '#4caf50', '#ff9800'];
 
   // --- Chart Configurations ---
 
-  // 1. Supplier Performance Trend (Line)
-  public performanceChartData: ChartConfiguration<'line'>['data'] = {
-    labels: ['Wk 1', 'Wk 2', 'Wk 3', 'Wk 4', 'Wk 5', 'Wk 6'],
+  // 1. Supplier Ratings (Bar) — the stored rating for each supplier.
+  public ratingsChartData: ChartConfiguration<'bar'>['data'] = {
+    labels: [],
     datasets: [{
-      data: [82, 85, 88, 86, 92, 95],
-      label: 'On-Time Delivery %',
-      borderColor: '#4caf50',
-      backgroundColor: 'rgba(76, 175, 80, 0.1)',
-      borderWidth: 2,
-      tension: 0.4,
-      fill: true
+      data: [],
+      label: 'Rating (out of 5)',
+      backgroundColor: '#4caf50',
+      borderRadius: 4
     }]
   };
-  public performanceChartOptions: ChartConfiguration['options'] = {
+  public ratingsChartOptions: ChartConfiguration<'bar'>['options'] = {
     responsive: true,
     maintainAspectRatio: false,
     plugins: { legend: { display: false } },
     scales: {
       x: { grid: { display: false }, ticks: { color: '#94a3b8' } },
-      y: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94a3b8' }, border: { display: false }, min: 50, max: 100 }
+      y: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94a3b8' }, border: { display: false }, min: 0, max: 5 }
     }
   };
 
   // 2. Category Distribution (Doughnut)
   public categoryChartData: ChartConfiguration<'doughnut'>['data'] = {
-    labels: ['Electronics', 'Furniture', 'Clothing', 'Food', 'General'],
-    datasets: [{ 
-      data: [0, 0, 0, 0, 0], 
-      backgroundColor: ['#ff6600', '#2196f3', '#9c27b0', '#e91e63', '#607d8b'], 
+    labels: [],
+    datasets: [{
+      data: [],
+      backgroundColor: this.chartPalette,
       borderWidth: 0,
       hoverOffset: 4
     }]
@@ -146,12 +138,12 @@ export class SuppliersListComponent implements OnInit {
     }
   };
 
-  // 4. Status Breakdown (Doughnut)
+  // 4. Status Breakdown (Doughnut) — the real Active flag only.
   public statusChartData: ChartConfiguration<'doughnut'>['data'] = {
-    labels: ['Active', 'Delayed', 'Inactive', 'High Risk'],
-    datasets: [{ 
-      data: [0, 0, 0, 0], 
-      backgroundColor: ['#4caf50', '#ff9800', '#9e9e9e', '#f44336'], 
+    labels: ['Active', 'Inactive'],
+    datasets: [{
+      data: [0, 0],
+      backgroundColor: ['#4caf50', '#9e9e9e'],
       borderWidth: 0,
       hoverOffset: 4
     }]
@@ -165,7 +157,15 @@ export class SuppliersListComponent implements OnInit {
     }
   };
 
-  ngOnInit() {
+  ngOnInit(): void {
+    this.loadSuppliers();
+  }
+
+  loadSuppliers(): void {
+    this.isLoading = true;
+    this.hasError = false;
+    this.cdr.detectChanges();
+
     this.api.suppliersAll().subscribe({
       next: (data) => {
         this.allSuppliers = data || [];
@@ -176,6 +176,7 @@ export class SuppliersListComponent implements OnInit {
         this.cdr.detectChanges();
       },
       error: () => {
+        this.hasError = true;
         this.isLoading = false;
         this.cdr.detectChanges();
       }
@@ -184,96 +185,134 @@ export class SuppliersListComponent implements OnInit {
 
   calculateMetrics() {
     this.totalSuppliers = this.allSuppliers.length;
-    
+
+    let active = 0;
     let totalLeadTime = 0;
     let leadTimeCount = 0;
+    let debt = 0;
+    let withDebt = 0;
     const categories = new Set<string>();
 
     this.allSuppliers.forEach(s => {
-      // Mocking active status based on dates/debt for richer UI
-      const status = this.getMockStatus(s);
-      if (status.val === 'Active') this.activeSuppliers++;
-      if (status.val === 'Delayed' || status.val === 'High Risk') this.attentionRequired++;
-      
+      if (s.isActive === false) {
+        // counted via total - active below
+      } else {
+        active++;
+      }
+
       if (s.leadTimeDays) {
         totalLeadTime += s.leadTimeDays;
         leadTimeCount++;
       }
-      
+
+      const outstanding = s.outstandingDebts || 0;
+      debt += outstanding;
+      if (outstanding > 0) withDebt++;
+
       if (s.supplyCategory) categories.add(s.supplyCategory);
     });
 
+    this.activeSuppliers = active;
+    this.inactiveSuppliers = this.totalSuppliers - active;
     this.averageLeadTime = leadTimeCount ? parseFloat((totalLeadTime / leadTimeCount).toFixed(1)) : 0;
+    this.outstandingDebt = debt;
+    this.suppliersWithDebt = withDebt;
     this.categoriesCovered = categories.size;
-    this.pendingDeliveries = Math.floor(Math.random() * 20) + 5; // Simulated
-    this.openPurchaseOrders = Math.floor(this.totalSuppliers * 0.4); // Simulated
+    this.availableCategories = Array.from(categories).sort();
 
-    if (this.allSuppliers.length > 0) {
-      // Best performer (Lowest Lead Time, Highest "Rating")
-      const top = [...this.allSuppliers].sort((a, b) => (a.leadTimeDays ?? 99) - (b.leadTimeDays ?? 99))[0];
+    // Best performer = fastest documented lead time (no invented scores).
+    const withLeadTime = this.allSuppliers.filter(s => !!s.leadTimeDays);
+    if (withLeadTime.length > 0) {
+      const top = [...withLeadTime].sort((a, b) => (a.leadTimeDays ?? 0) - (b.leadTimeDays ?? 0))[0];
       this.topSupplierName = top.name || 'N/A';
+    } else {
+      this.topSupplierName = 'N/A';
     }
   }
 
   setupCharts() {
-    // Category Breakdown
-    const catCounts: Record<string, number> = { 'Electronics': 0, 'Furniture': 0, 'Clothing': 0, 'Food': 0, 'General': 0 };
-    this.allSuppliers.forEach(s => {
-      if (s.supplyCategory) {
-        const cat = s.supplyCategory;
-        if (catCounts[cat] !== undefined) catCounts[cat]++;
-        else catCounts['General']++;
-      } else {
-        catCounts['General']++;
-      }
-    });
-    this.categoryChartData.datasets[0].data = Object.values(catCounts);
+    // 1. Ratings
+    const rated = [...this.allSuppliers]
+      .filter(s => (s.rating || 0) > 0)
+      .sort((a, b) => (b.rating || 0) - (a.rating || 0))
+      .slice(0, 8);
 
-    // Lead Time Comparison
+    this.ratingsChartData = {
+      ...this.ratingsChartData,
+      labels: rated.map(s => s.name || `Supplier #${s.id}`),
+      datasets: [{
+        ...this.ratingsChartData.datasets[0],
+        data: rated.map(s => s.rating || 0)
+      }]
+    };
+
+    // 2. Category Breakdown (dynamic — only categories that exist)
+    const catCounts = new Map<string, number>();
+    this.allSuppliers.forEach(s => {
+      const cat = (s.supplyCategory || 'General').trim() || 'General';
+      catCounts.set(cat, (catCounts.get(cat) || 0) + 1);
+    });
+    const categories = Array.from(catCounts.keys());
+
+    this.categoryChartData = {
+      ...this.categoryChartData,
+      labels: categories,
+      datasets: [{
+        ...this.categoryChartData.datasets[0],
+        data: categories.map(cat => catCounts.get(cat)!),
+        backgroundColor: categories.map((_, index) => this.chartPalette[index % this.chartPalette.length])
+      }]
+    };
+
+    // 3. Lead Time Comparison (only categories with recorded lead times)
     const leadTimesByCat: Record<string, { total: number, count: number }> = {};
     this.allSuppliers.forEach(s => {
+      if (!s.leadTimeDays) return;
       const cat = s.supplyCategory || 'General';
       if (!leadTimesByCat[cat]) leadTimesByCat[cat] = { total: 0, count: 0 };
-      if (s.leadTimeDays) {
-        leadTimesByCat[cat].total += s.leadTimeDays;
-        leadTimesByCat[cat].count++;
-      }
+      leadTimesByCat[cat].total += s.leadTimeDays;
+      leadTimesByCat[cat].count++;
     });
-    
-    const leadsLabels = Object.keys(leadTimesByCat).slice(0, 5);
-    const leadsData = leadsLabels.map(cat => {
+
+    const leadLabels = Object.keys(leadTimesByCat).slice(0, 6);
+    const leadData = leadLabels.map(cat => {
       const d = leadTimesByCat[cat];
-      return d.count ? parseFloat((d.total / d.count).toFixed(1)) : 0;
+      return parseFloat((d.total / d.count).toFixed(1));
     });
 
-    this.leadTimeChartData.labels = leadsLabels.length ? leadsLabels : ['Electronics', 'General'];
-    this.leadTimeChartData.datasets[0].data = leadsData.length ? leadsData : [5, 3];
+    this.leadTimeChartData = {
+      ...this.leadTimeChartData,
+      labels: leadLabels,
+      datasets: [{
+        ...this.leadTimeChartData.datasets[0],
+        data: leadData
+      }]
+    };
 
-    // Status Breakdown
-    const statusCounts = { active: 0, delayed: 0, inactive: 0, risk: 0 };
-    this.allSuppliers.forEach(s => {
-      const st = this.getMockStatus(s).val;
-      if (st === 'Active') statusCounts.active++;
-      else if (st === 'Delayed') statusCounts.delayed++;
-      else if (st === 'Inactive') statusCounts.inactive++;
-      else statusCounts.risk++;
-    });
-    this.statusChartData.datasets[0].data = [statusCounts.active, statusCounts.delayed, statusCounts.inactive, statusCounts.risk];
+    // 4. Status Breakdown
+    this.statusChartData = {
+      ...this.statusChartData,
+      datasets: [{
+        ...this.statusChartData.datasets[0],
+        data: [this.activeSuppliers, this.inactiveSuppliers]
+      }]
+    };
   }
 
   applyFilters() {
     this.filteredSuppliers = this.allSuppliers.filter(s => {
-      const matchesSearch = !this.searchTerm || 
-                            s.name?.toLowerCase().includes(this.searchTerm.toLowerCase()) || 
-                            s.contactPerson?.toLowerCase().includes(this.searchTerm.toLowerCase());
-      
-      const matchesCategory = this.categoryFilter === 'All' || 
-                              s.supplyCategory === this.categoryFilter ||
-                              (!s.supplyCategory && this.categoryFilter === 'General');
-      
-      const matchesStatus = this.statusFilter === 'All' || 
-                            this.getMockStatus(s).val.toLowerCase() === this.statusFilter.toLowerCase();
-                            
+      const term = this.searchTerm.toLowerCase();
+      const matchesSearch = !term ||
+        s.name?.toLowerCase().includes(term) ||
+        s.contactPerson?.toLowerCase().includes(term) ||
+        s.email?.toLowerCase().includes(term);
+
+      const matchesCategory = this.categoryFilter === 'All' ||
+        (s.supplyCategory || 'General') === this.categoryFilter;
+
+      const status = this.getStatus(s).label.toLowerCase();
+      const matchesStatus = this.statusFilter === 'All' || status === this.statusFilter.toLowerCase();
+
       return matchesSearch && matchesCategory && matchesStatus;
     });
     this.cdr.detectChanges();
@@ -286,19 +325,18 @@ export class SuppliersListComponent implements OnInit {
     return name.substring(0, 2).toUpperCase();
   }
 
-  getMockStatus(s: Supplier): { val: string, class: string } {
-    if (s.isActive === false) return { val: 'Inactive', class: 'status-inactive' };
-    if ((s.outstandingDebts || 0) > 5000 && (s.leadTimeDays || 0) > 7) return { val: 'High Risk', class: 'status-risk' };
-    if ((s.leadTimeDays || 0) > 5) return { val: 'Delayed', class: 'status-delayed' };
-    return { val: 'Active', class: 'status-active' };
+  /** Status is the API's real IsActive flag. */
+  getStatus(s: Supplier): { label: string, class: string } {
+    return s.isActive === false
+      ? { label: 'Inactive', class: 'status-inactive' }
+      : { label: 'Active', class: 'status-active' };
   }
 
-  getPerformanceIndicator(s: Supplier): { label: string, color: string } {
-    if (!s.leadTimeDays) return { label: 'Unknown', color: '#9e9e9e' };
-    if (s.leadTimeDays <= 3) return { label: 'Excellent (98%)', color: '#4caf50' };
-    if (s.leadTimeDays <= 5) return { label: 'Good (85%)', color: '#2196f3' };
-    if (s.leadTimeDays <= 7) return { label: 'Average (70%)', color: '#ff9800' };
-    return { label: 'Poor (<60%)', color: '#f44336' };
+  getRatingClass(rating: number | undefined): string {
+    const r = rating || 0;
+    if (r >= 4) return 'text-green';
+    if (r >= 3) return 'text-warn';
+    return 'text-red';
   }
 
   getCategoryColorClass(cat: string | undefined): string {
@@ -310,19 +348,40 @@ export class SuppliersListComponent implements OnInit {
     return 'badge-gray';
   }
 
-  openProfile(supplier: Supplier, drawer: any) {
+  viewProfile(supplier: Supplier): void {
     this.selectedSupplier = supplier;
-    this.cdr.detectChanges();
-    drawer.toggle();
   }
 
-  placeOrder(supplier: Supplier) {
-    this.snackBar.open(`Initiating purchase workflow for ${supplier.name}...`, 'Close', {
-      duration: 3000,
-      panelClass: ['success-snackbar'],
-      horizontalPosition: 'right',
-      verticalPosition: 'bottom'
-    });
+  closeProfile(): void {
+    this.selectedSupplier = null;
+  }
+
+  /** Downloads the currently visible rows as a CSV file. */
+  exportCsv(): void {
+    const header = ['ID', 'Name', 'Contact Person', 'Email', 'Phone', 'Category', 'Rating', 'Lead Time (Days)', 'Outstanding Debt', 'Total Paid', 'Status'];
+    const rows = this.filteredSuppliers.map(s => [
+      s.id ?? '',
+      s.name ?? '',
+      s.contactPerson ?? '',
+      s.email ?? '',
+      s.phoneNumber ?? '',
+      s.supplyCategory || 'General',
+      s.rating ?? 0,
+      s.leadTimeDays ?? '',
+      s.outstandingDebts ?? 0,
+      s.totalPaid ?? 0,
+      this.getStatus(s).label
+    ]);
+
+    const escape = (value: unknown) => `"${String(value).replace(/"/g, '""')}"`;
+    const csv = [header, ...rows].map(row => row.map(escape).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `suppliers-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 }
-

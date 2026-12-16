@@ -25,8 +25,12 @@
         <mat-icon>inventory_2</mat-icon>
       </div>
       <div class="kpi-content">
-        <h4>Total Products</h4>
-        <span class="kpi-value">{{ totalProducts }}</span>
+        <h4>Active Products</h4>
+        <span class="kpi-value">{{ totalProducts }}
+          @if (totalProductsIncludingArchived > totalProducts) {
+          <small class="kpi-sub">of {{ totalProductsIncludingArchived }}</small>
+          }
+        </span>
       </div>
     </div>
 
@@ -74,7 +78,7 @@
 
     <div class="chart-card glass-card line-chart-area">
       <div class="chart-header">
-        <h3>Inventory Movement (Past 7 Days)</h3>
+        <h3>Stock On Hand vs Reorder Threshold</h3>
       </div>
       <div class="chart-container">
         <canvas baseChart [data]="lineChartData" [options]="lineChartOptions" [type]="lineChartType"></canvas>
@@ -158,7 +162,7 @@
         <ng-container matColumnDef="category">
           <th mat-header-cell *matHeaderCellDef mat-sort-header> Category </th>
           <td mat-cell *matCellDef="let row">
-            <span class="category-text">{{ row.category || '—' }}</span>
+            <span class="category-text">{{ row.category?.name || 'Uncategorized' }}</span>
           </td>
         </ng-container>
 
@@ -227,15 +231,16 @@
                 <mat-icon color="primary">edit</mat-icon>
                 <span>Edit Details</span>
               </button>
-              <button mat-menu-item (click)="handleMockAction('Adjust Stock', row.name)">
+              <button mat-menu-item disabled matTooltip="Stock adjustments are not exposed by the API yet">
                 <mat-icon style="color: #f59e0b;">inventory</mat-icon>
                 <span>Adjust Stock</span>
               </button>
-              <button mat-menu-item (click)="handleMockAction('Transfer Stock', row.name)">
+              <button mat-menu-item disabled matTooltip="Stock transfers are not exposed by the API yet">
                 <mat-icon style="color: #3b82f6;">local_shipping</mat-icon>
                 <span>Transfer Stock</span>
               </button>
-              <button mat-menu-item (click)="handleMockAction('Restock Item', row.name)">
+              <button mat-menu-item disabled
+                matTooltip="Restocking is done by editing the product stock quantity">
                 <mat-icon style="color: #10b981;">add_shopping_cart</mat-icon>
                 <span>Restock</span>
               </button>

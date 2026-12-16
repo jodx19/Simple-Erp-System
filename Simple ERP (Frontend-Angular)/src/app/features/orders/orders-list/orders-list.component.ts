@@ -17,6 +17,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { NgChartsModule } from 'ng2-charts';
 import { ChartConfiguration } from 'chart.js';
 import { Subscription } from 'rxjs';
+import { RouterLink } from '@angular/router';
 import { ErpApiClient, Order } from '../../../core/api/erp.api';
 import { OrderRealtimeService } from '../../../core/services/order-realtime.service';
 
@@ -39,6 +40,7 @@ import { OrderRealtimeService } from '../../../core/services/order-realtime.serv
     MatInputModule,
     MatSelectModule,
     MatMenuModule,
+    RouterLink,
     NgChartsModule
   ],
   templateUrl: './orders-list.component.html',
@@ -62,10 +64,10 @@ export class OrdersListComponent implements OnInit, OnDestroy {
   revenueToday = 0;
   pendingOrdersCount = 0;
   shippedOrdersCount = 0;
-  
-  // Trend comparisons (mocked for visual logic)
-  ordersTrend = 12; 
-  revenueTrend = 8;
+
+  // Real day-over-day change in %, or null when there is no previous-day data.
+  ordersTrend: number | null = null;
+  revenueTrend: number | null = null;
 
   // --- Chart Configurations ---
   public ordersTrendChartData: ChartConfiguration<'line'>['data'] = {
@@ -142,20 +144,6 @@ export class OrdersListComponent implements OnInit, OnDestroy {
     }
   };
 
-  // --- Sparkline Configuration ---
-  sparklineDataMap = new Map<number, ChartConfiguration<'line'>['data']>();
-  
-  public sparklineOptions: ChartConfiguration<'line'>['options'] = {
-    responsive: true,
-    maintainAspectRatio: false,
-    scales: { x: { display: false }, y: { display: false } },
-    plugins: { legend: { display: false }, tooltip: { enabled: false } },
-    elements: { 
-      point: { radius: 0 },
-      line: { tension: 0.4, borderWidth: 2, fill: true }
-    }
-  };
-
   // Filters
   searchTerm = '';
   statusFilter = 'all';
@@ -189,11 +177,6 @@ export class OrdersListComponent implements OnInit, OnDestroy {
         );
         
         this.calculateDashboards(this.orders);
-        
-        // Generate Sparklines
-        this.orders.forEach(o => {
-          if (o.id) this.sparklineDataMap.set(o.id, this.generateSparkline(o));
-        });
 
         this.applyFilters();
         this.isLoading = false;
@@ -215,13 +198,18 @@ export class OrdersListComponent implements OnInit, OnDestroy {
 
     let todayOrders = 0;
     let todayRev = 0;
-    
+    let yesterdayOrders = 0;
+    let yesterdayRev = 0;
+
     // Status counters: 0=Pending, 1=Processing/Shipped, 2=Delivered, 3=Cancelled
     // (Mapping slightly adjusted for the visual distribution)
     let pending = 0;
     let processing = 0;
     let shipped = 0;
     let cancelled = 0;
+
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
 
     // Trend grouping logic (last 7 days)
     const trendMap = new Map<string, number>();
@@ -235,10 +223,13 @@ export class OrdersListComponent implements OnInit, OnDestroy {
       const orderDate = new Date(o.orderDate!);
       orderDate.setHours(0, 0, 0, 0);
 
-      // KPIs
+      // KPIs (today) and day-over-day comparison (yesterday)
       if (orderDate.getTime() === today.getTime()) {
         todayOrders++;
         todayRev += (o.totalAmount || 0);
+      } else if (orderDate.getTime() === yesterday.getTime()) {
+        yesterdayOrders++;
+        yesterdayRev += (o.totalAmount || 0);
       }
 
       // Statuses (mapped to our UI requirements)
@@ -254,10 +245,19 @@ export class OrdersListComponent implements OnInit, OnDestroy {
       }
     });
 
-    this.ordersToday = todayOrders || 24; // fallback for empty db demo
-    this.revenueToday = todayRev || 3450;
-    this.pendingOrdersCount = pending || 8;
-    this.shippedOrdersCount = shipped || 45;
+    this.ordersToday = todayOrders;
+    this.revenueToday = todayRev;
+    this.pendingOrdersCount = pending;
+    this.shippedOrdersCount = shipped;
+
+    // Only compute a comparison when yesterday actually had orders/revenue;
+    // otherwise there is no baseline and the UI shows a neutral empty state.
+    this.ordersTrend = yesterdayOrders > 0
+      ? ((todayOrders - yesterdayOrders) / yesterdayOrders) * 100
+      : null;
+    this.revenueTrend = yesterdayRev > 0
+      ? ((todayRev - yesterdayRev) / yesterdayRev) * 100
+      : null;
 
     // Update Charts
     this.ordersTrendChartData = {
@@ -273,33 +273,7 @@ export class OrdersListComponent implements OnInit, OnDestroy {
       ...this.statusDistributionChartData,
       datasets: [{
         ...this.statusDistributionChartData.datasets[0],
-        data: [this.pendingOrdersCount, processing || 12, this.shippedOrdersCount, cancelled || 2]
-      }]
-    };
-  }
-
-  private generateSparkline(order: Order): ChartConfiguration<'line'>['data'] {
-    const base = order.totalAmount || 100;
-    const data = [
-      base * 0.8,
-      base * 1.1,
-      base * 0.9,
-      base * 1.2,
-      base
-    ];
-    
-    let color = '#6366f1'; // Default Indigo
-    if (order.status === 2) color = '#10b981'; // Green for Delivered
-    if (order.status === 3) color = '#ef4444'; // Red for Cancelled
-
-    return {
-      labels: ['', '', '', '', ''],
-      datasets: [{
-        data,
-        borderColor: color,
-        backgroundColor: color + '1A', // 10% Opacity hex
-        pointBackgroundColor: color,
-        fill: true
+        data: [pending, processing, shipped, cancelled]
       }]
     };
   }
@@ -348,6 +322,23 @@ export class OrdersListComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Formats the real day-over-day change; there is no fabricated fallback. */
+  formatTrend(value: number | null): string {
+    if (value === null || !isFinite(value)) return 'No data for yesterday';
+    const sign = value > 0 ? '+' : '';
+    return `${sign}${value.toFixed(1)}% vs yesterday`;
+  }
+
+  trendClass(value: number | null): string {
+    if (value === null || value === 0) return 'neutral';
+    return value > 0 ? 'positive' : 'negative';
+  }
+
+  trendIcon(value: number | null): string {
+    if (value === null || value === 0) return 'trending_flat';
+    return value > 0 ? 'trending_up' : 'trending_down';
+  }
+
   isOrderCritical(order: Order): boolean {
     if (!order.orderDate || order.status !== 0) return false;
     const orderDate = new Date(order.orderDate).getTime();
@@ -362,10 +353,6 @@ export class OrdersListComponent implements OnInit, OnDestroy {
 
   closeDetails(): void {
     this.selectedOrder = null;
-  }
-
-  downloadInvoice(order: Order): void {
-    console.log('Download invoice', order);
   }
 
   getCustomerInitials(name: string | undefined): string {

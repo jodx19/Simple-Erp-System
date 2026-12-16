@@ -357,6 +357,30 @@
     color: var(--erp-text-muted);
   }
 
+  .error-state,
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    padding: 3rem 1rem;
+    color: var(--erp-text-muted);
+    text-align: center;
+
+    mat-icon {
+      font-size: 40px;
+      width: 40px;
+      height: 40px;
+      opacity: 0.7;
+    }
+
+    h3,
+    p {
+      margin: 0;
+    }
+  }
+
   .table-scroll-container {
     flex: 1;
     overflow-y: auto;
@@ -509,28 +533,16 @@
     }
   }
 
-  .financial-cell {
-    display: flex;
-    flex-direction: column;
+  .points {
+    margin-top: 4px;
+    font-size: 0.75rem;
+    color: var(--erp-text-muted);
+  }
+
+  .joined-cell {
+    font-size: 0.85rem;
+    color: var(--erp-text-muted);
     white-space: nowrap;
-
-    .balance {
-      font-weight: 700;
-      font-size: 0.9rem;
-
-      &.negative {
-        color: var(--erp-danger);
-      }
-
-      &.positive {
-        color: var(--erp-success);
-      }
-    }
-
-    .spent {
-      font-size: 0.75rem;
-      color: var(--erp-text-muted);
-    }
   }
 
   .status-pill-container {
@@ -639,6 +651,63 @@
       background: rgba(255, 255, 255, 0.03);
       border: 1px solid var(--erp-border);
       border-radius: 8px;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.5rem;
+      text-align: center;
+
+      h4 {
+        margin: 0;
+        font-size: 1.05rem;
+        font-weight: 600;
+      }
+
+      .avatar-circle {
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--erp-primary) 0%, var(--erp-accent) 100%);
+        color: white;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 1.25rem;
+      }
+    }
+
+    .detail-section {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+
+      .info-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        font-size: 0.875rem;
+
+        .label {
+          color: var(--erp-text-muted);
+          flex: 0 0 auto;
+        }
+
+        .value {
+          color: var(--erp-text-main);
+          text-align: right;
+          word-break: break-word;
+        }
+      }
+    }
+
+    .drawer-actions {
+      margin-top: auto;
+
+      .full-width {
+        width: 100%;
+      }
     }
   }
 }

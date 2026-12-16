@@ -70,6 +70,8 @@ public class AiAssistantServiceTests
         Assert.Contains("Payment Method", response.Reply);
         Assert.DoesNotContain("Reports", response.Reply);
         Assert.Contains("role guide", response.Notice, StringComparison.OrdinalIgnoreCase);
+        // The UI uses this to label the answer as the built-in role guide, not "database".
+        Assert.Equal("role-guide", response.AnswerSource);
     }
 
     [Fact]
@@ -230,6 +232,7 @@ public class AiAssistantServiceTests
         Assert.Equal("Provider answer", response.Reply);
         Assert.Equal("FakeProvider", response.Provider);
         Assert.Equal("fake-model", response.Model);
+        Assert.Equal("ai", response.AnswerSource);
         Assert.Equal(1, host.Provider.CallCount);
 
         var request = host.Provider.LastRequest!;
@@ -278,5 +281,6 @@ public class AiAssistantServiceTests
         Assert.Equal(1, host.Provider.CallCount);
         Assert.Contains("2475.00", response.Reply);
         Assert.Contains("rate-limited", response.Notice);
+        Assert.Equal("database", response.AnswerSource);
     }
 }

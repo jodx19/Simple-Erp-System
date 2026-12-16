@@ -26,6 +26,13 @@ namespace SimpleERP.DTOs
         /// <summary>True when the answer came from the local DB-backed rules, not the LLM.</summary>
         public bool UsedFallback { get; set; }
 
+        /// <summary>
+        /// Which grounding produced this answer: "ai" for a live model reply,
+        /// "database" for a rule-based answer computed from the ERP snapshot, or
+        /// "role-guide" for documented how-to/workflow guidance.
+        /// </summary>
+        public string AnswerSource { get; set; } = "ai";
+
         public string Provider { get; set; } = "local";
 
         public string Model { get; set; } = "rule-based";
